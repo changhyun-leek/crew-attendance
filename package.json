@@ -17,7 +17,7 @@
     "pdfjs-dist": "5.4.624",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "read-excel-file": "6.0.1"
+    "read-excel-file": "9.3.23"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.6.3",
