@@ -5,12 +5,10 @@ export async function readRosterFile(file: File) {
   const extension = file.name.split('.').pop()?.toLowerCase()
   if (extension === 'csv') return { fileName: file.name, tables: [csvRows(await file.text())] }
   if (extension === 'xlsx') {
-    const { default: readExcel, readSheetNames } = await import('read-excel-file')
-    const sheets = await readSheetNames(file)
+    const { default: readExcel } = await import('read-excel-file/browser')
+    const sheets = await readExcel(file)
     if (sheets.length > 25) throw new Error('시트가 너무 많습니다. 명단 시트만 남겨주세요.')
-    const tables = []
-    for (const sheet of sheets) tables.push((await readExcel(file, { sheet })).map((row) => row.map(textValue)))
-    return { fileName: file.name, tables }
+    return { fileName: file.name, tables: sheets.map((sheet) => sheet.data.map((row) => row.map(textValue))) }
   }
   if (extension === 'pdf') {
     const [{ getDocument, GlobalWorkerOptions }, { default: workerUrl }] = await Promise.all([

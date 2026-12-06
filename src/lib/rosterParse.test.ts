@@ -1,5 +1,7 @@
+import { join } from 'node:path'
+import readExcel from 'read-excel-file/node'
 import { describe, expect, it } from 'vitest'
-import { csvRows, parseRoster } from './rosterParse'
+import { csvRows, parseRoster, textValue } from './rosterParse'
 import { buildStudentRegistry } from './registryXlsx'
 
 describe('연간 명단 CSV', () => {
@@ -36,4 +38,12 @@ it('교적부 내보내기는 연락처와 새가족 여부를 XLSX 셀에 문�
   expect(workbook).toContain('010-0000-9999')
   expect(workbook).toContain('t="inlineStr"><is><t xml:space="preserve">=예시')
   expect(workbook).toContain('등록 교적부')
+})
+it('빈 인라인 셀이 있는 두 시트 XLSX에서 교적부와 교사 명단을 읽는다', async () => {
+  const file = join(process.cwd(), 'src/test/fixtures/annual-roster-blank-cell.xlsx')
+  const workbook = await readExcel(file)
+  const roster = parseRoster([{ fileName: 'fixture.xlsx', tables: workbook.map((sheet) => sheet.data.map((row) => row.map(textValue))) }])
+  expect(roster.issues).toEqual([])
+  expect(roster.staff.map((teacher) => teacher.phoneLast4)).toEqual(['0004', '0082'])
+  expect(roster.crews.map((crew) => crew.students)).toEqual([['예시 학생'], ['예시 새가족']])
 })
