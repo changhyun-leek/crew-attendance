@@ -20,13 +20,13 @@ import type {
 } from '../types'
 import { demoCards, demoEvents, demoExecutive, demoRows, demoSnapshot, demoSummary } from './mock'
 
+export const isDemoMode = new URLSearchParams(window.location.search).get('demo') === '1'
+
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL ?? 'https://zzavmguguvuqgdblmkcj.supabase.co'
 const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? 'sb_publishable_VY0sNxSFQgHMSItmR5q5pw_4tpdrxWb'
 export const supabase = createClient(supabaseUrl, supabaseKey, {
-  auth: { persistSession: true, autoRefreshToken: true },
+  auth: { persistSession: !isDemoMode, autoRefreshToken: !isDemoMode, detectSessionInUrl: !isDemoMode },
 })
-
-export const isDemoMode = new URLSearchParams(window.location.search).get('demo') === '1'
 
 function requestTimeout(milliseconds: number) {
   return typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(milliseconds) : undefined
@@ -95,9 +95,10 @@ export const api = {
   },
 
   async logout(): Promise<void> {
+    if (isDemoMode) return
     sessionStorage.removeItem('assistant-token')
     localStorage.removeItem('crew-login-at')
-    if (!isDemoMode) await supabase.auth.signOut({ scope: 'local' })
+    await supabase.auth.signOut({ scope: 'local' })
   },
 
   async changePin(currentPin: string, newPin: string): Promise<void> {
@@ -131,12 +132,12 @@ export const api = {
     return invoke('assistant-invite', { crewId })
   },
 
-  async assistantStart(inviteCode: string, name: string): Promise<AttendanceSnapshot> {
+  async assistantStart(inviteCode: string, crewName: string, name: string): Promise<AttendanceSnapshot> {
     if (isDemoMode) {
-      if (inviteCode !== 'EXAMPLE-DEMO') throw new Error('미리보기 초대코드는 EXAMPLE-DEMO입니다.')
+      if (crewName.replace(/\s/g, '') !== '햇살크루') throw new Error('연습용 크루 이름은 햇살 크루입니다.')
       return demoSnapshot(name, 'assistant')
     }
-    const snapshot = await invoke<AttendanceSnapshot & { token: string }>('assistant-start', { inviteCode, name })
+    const snapshot = await invoke<AttendanceSnapshot & { token: string }>('assistant-start', { inviteCode, crewName, name })
     sessionStorage.setItem('assistant-token', snapshot.token)
     return snapshot
   },

@@ -114,7 +114,7 @@ function App() {
     assistantMode={assistantMode}
     online={online}
     onLogout={logout}
-  /><FeedbackButton onClick={() => setFeedbackOpen(true)} />{feedbackOpen && <FeedbackDialog actorName={snapshot?.actor.name ?? profile?.name ?? '보조교사'} actorRole={assistantMode ? 'assistant' : 'teacher'} page="출석체크" onClose={() => setFeedbackOpen(false)} />}</>
+  /><FeedbackButton onClick={() => setFeedbackOpen(true)} />{feedbackOpen && <FeedbackDialog actorName={snapshot?.actor.name ?? profile?.name ?? '임시교사'} actorRole={assistantMode ? 'assistant' : 'teacher'} page="출석체크" onClose={() => setFeedbackOpen(false)} />}</>
 }
 
 function LoginPage({ updateNotice, onLogin, onAssistant }: {
@@ -122,13 +122,15 @@ function LoginPage({ updateNotice, onLogin, onAssistant }: {
   onLogin: (profile: AuthenticatedProfile) => void
   onAssistant: (snapshot: AttendanceSnapshot) => void
 }) {
-  const [entry, setEntry] = useState<'choose' | 'teacher' | 'executive' | 'assistant'>(() => {
+  const [entry, setEntry] = useState<'choose' | 'teacher' | 'executive'>(() => {
     const role = new URLSearchParams(window.location.search).get('role')
-    return role === 'teacher' || role === 'executive' || role === 'assistant' ? role : 'choose'
+    return role === 'assistant' ? 'teacher' : role === 'teacher' || role === 'executive' ? role : 'choose'
   })
   const [cards, setCards] = useState<CrewLoginCard[]>([])
   const [selected, setSelected] = useState<CrewLoginCard | null>(null)
-  const [assistantOpen, setAssistantOpen] = useState(entry === 'assistant')
+  const [assistantOpen, setAssistantOpen] = useState(false)
+  const [inviteCode] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('temporary') ?? '')
+  const developerMode = isDemoMode && new URLSearchParams(window.location.search).get('developer') === '1'
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(false)
   const [searched, setSearched] = useState(false)
@@ -155,11 +157,7 @@ function LoginPage({ updateNotice, onLogin, onAssistant }: {
     }
   }
 
-  function openEntry(next: 'teacher' | 'executive' | 'assistant') {
-    if (next === 'assistant') {
-      setAssistantOpen(true)
-      return
-    }
+  function openEntry(next: 'teacher' | 'executive') {
     setEntry(next)
     setQuery('')
     setCards([])
@@ -189,13 +187,19 @@ function LoginPage({ updateNotice, onLogin, onAssistant }: {
     </section>
 
     <section className="login-panel" aria-labelledby="teacher-title">
-      {(entry === 'choose' || entry === 'assistant') ? <>
+      {entry === 'choose' ? <>
         <div className="section-heading"><h2 id="teacher-title">내 역할로 들어가기</h2></div>
         <div className="role-entry-grid">
           <button onClick={() => openEntry('teacher')}><Users aria-hidden="true" /><span><strong>크루교사</strong><small>내 크루 출석과 새가족 등록</small></span><span className="card-arrow" aria-hidden="true">›</span></button>
           <button onClick={() => openEntry('executive')}><ShieldCheck aria-hidden="true" /><span><strong>임원교사</strong><small>전체 출석 조회와 명단 관리</small></span><span className="card-arrow" aria-hidden="true">›</span></button>
-          <button onClick={() => openEntry('assistant')}><UserPlus aria-hidden="true" /><span><strong>보조교사</strong><small>초대코드로 이번 주 출석 입력</small></span><span className="card-arrow" aria-hidden="true">›</span></button>
         </div>
+        {developerMode && <section className="management-card" aria-label="개발자 확인 도구">
+          <h3>개발자 모드</h3>
+          <p>가상 자료로 화면과 기능을 확인합니다. 연습한 내용은 운영 출석부에 저장되지 않습니다.</p>
+          <button className="secondary-button" onClick={() => void api.teacherLogin('teacher-1', '1234').then(onLogin)}>크루교사 기능 확인</button>
+          <button className="secondary-button" onClick={() => void api.executiveDemoLogin().then(onLogin)}>임원교사 기능 확인</button>
+          <button className="secondary-button" onClick={() => { openEntry('teacher'); setAssistantOpen(true) }}>임시교사 기능 확인</button>
+        </section>}
       </> : <>
         <button className="back-link" onClick={goBack}>← 처음 선택으로</button>
         <div className="section-heading"><div><p className="eyebrow">{entry === 'teacher' ? '크루교사' : '임원교사'}</p><h2 id="teacher-title">등록된 이름을 입력해주세요</h2></div>{entry === 'executive' ? <ShieldCheck /> : <Users />}</div>
@@ -203,6 +207,7 @@ function LoginPage({ updateNotice, onLogin, onAssistant }: {
           <label className="teacher-search" htmlFor="teacher-search"><Search /><span>이름 검색</span><input id="teacher-search" value={query} onChange={(event) => { setQuery(event.target.value); setCards([]); setSearched(false); setError('') }} placeholder={isDemoMode ? (entry === 'executive' ? '예: 임원 관리자' : '예: 박지훈') : '등록된 이름 전체'} maxLength={40} autoComplete="name" disabled={loading} required /></label>
           <button className="primary-button" disabled={loading || query.trim().length < 2}>계정 찾기</button>
         </form>
+        {entry === 'teacher' && <button className="secondary-button" onClick={() => setAssistantOpen(true)}><Users /> 임시교사 로그인</button>}
         {loading && <LoadingBlock label="교사 계정을 찾는 중" />}
         {error && <ErrorBlock message={error} />}
         <div className="teacher-grid">
@@ -219,7 +224,10 @@ function LoginPage({ updateNotice, onLogin, onAssistant }: {
     </div>
     <footer className="login-footer"><a href={import.meta.env.BASE_URL + 'guide/'}>설치 · 사용법</a></footer>
     {selected && (selected.needsSetup ? <FirstPinSetupModal card={selected} onClose={() => setSelected(null)} onSuccess={onLogin} /> : <PinModal card={selected} onClose={() => setSelected(null)} onSuccess={onLogin} />)}
-    {assistantOpen && <AssistantModal onClose={() => { setAssistantOpen(false); if (entry === 'assistant') setEntry('choose') }} onSuccess={onAssistant} />}
+    {assistantOpen && <AssistantModal inviteCode={inviteCode} onClose={() => setAssistantOpen(false)} onSuccess={(result) => {
+      if (inviteCode) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      onAssistant(result)
+    }} />}
   </main>
 }
 
@@ -313,12 +321,14 @@ function PinModal({ card, onClose, onSuccess }: {
   </div>
 }
 
-function AssistantModal({ onClose, onSuccess }: {
+function AssistantModal({ inviteCode, onClose, onSuccess }: {
+  inviteCode: string
   onClose: () => void
   onSuccess: (snapshot: AttendanceSnapshot) => void
 }) {
   const [name, setName] = useState('')
-  const [inviteCode, setInviteCode] = useState('')
+  const [crewName, setCrewName] = useState(isDemoMode ? '햇살 크루' : '')
+  const canEnter = isDemoMode || Boolean(inviteCode)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -326,25 +336,24 @@ function AssistantModal({ onClose, onSuccess }: {
     event.preventDefault()
     setBusy(true)
     setError('')
-    try { onSuccess(await api.assistantStart(inviteCode.trim(), name.trim())) }
+    try { onSuccess(await api.assistantStart(isDemoMode ? 'EXAMPLE-DEMO' : inviteCode, crewName.trim(), name.trim())) }
     catch (reason) { setError(reason instanceof Error ? reason.message : '출석 화면을 열지 못했습니다.') }
     finally { setBusy(false) }
   }
 
   return <div className="modal-backdrop"><section className="assistant-sheet" role="dialog" aria-modal="true" aria-labelledby="assistant-title">
     <button className="icon-button close-button" onClick={onClose} aria-label="닫기"><X /></button>
-    <h2 id="assistant-title">보조교사 출석체크</h2>
-    <p>담당교사에게 받은 초대코드를 붙여넣고 본인 이름을 입력해주세요.</p>
+    <h2 id="assistant-title">임시교사 출석체크</h2>
+    <p>{canEnter ? '당일 맡은 크루 이름과 본인 이름을 입력해주세요.' : '담당교사에게 받은 임시 링크를 열고 다시 눌러주세요.'}</p>
     <form onSubmit={submit}>
-      <label htmlFor="assistant-code">초대코드</label>
-      <input id="assistant-code" autoFocus required maxLength={90} autoComplete="off" autoCapitalize="none" spellCheck={false} value={inviteCode} onChange={(event) => setInviteCode(event.target.value)} />
-      {isDemoMode && <small>미리보기 초대코드 EXAMPLE-DEMO</small>}
-      <label htmlFor="assistant-name">보조교사 이름</label>
+      <label htmlFor="assistant-crew">담당 크루 이름</label>
+      <input id="assistant-crew" autoFocus required maxLength={60} autoComplete="off" value={crewName} onChange={(event) => setCrewName(event.target.value)} />
+      <label htmlFor="assistant-name">임시교사 이름</label>
       <input id="assistant-name" required minLength={2} maxLength={20} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="예: 정한별" />
       {error && <p className="inline-error" role="alert">{error}</p>}
-      <button className="primary-button" disabled={busy}>{busy ? '여는 중…' : '출석체크 열기'}</button>
+      <button className="primary-button" disabled={busy || !canEnter}>{busy ? '여는 중…' : '출석체크 열기'}</button>
     </form>
-    <p className="privacy-note"><AlertTriangle size={16} /> 이번 주 주일 출석만 변경할 수 있으며 입력한 이름이 변경 기록에 남습니다.</p>
+    <p className="privacy-note"><AlertTriangle size={16} /> 당일 출석만 변경할 수 있으며 입력한 이름이 변경 기록에 남습니다.</p>
   </section></div>
 }
 
@@ -353,33 +362,39 @@ function AssistantInviteDialog({ crewId, onClose }: { crewId: string; onClose: (
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const codeInput = useRef<HTMLInputElement>(null)
+  const link = invite ? new URL(import.meta.env.BASE_URL, window.location.origin) : null
+  if (link && invite) {
+    link.searchParams.set('role', 'teacher')
+    if (isDemoMode) link.searchParams.set('demo', '1')
+    link.hash = new URLSearchParams({ temporary: invite.code }).toString()
+  }
 
   async function issue() {
     setInvite(null)
     setMessage('')
     setBusy(true)
     try { setInvite(await api.assistantInvite(crewId)) }
-    catch (reason) { setMessage(reason instanceof Error ? reason.message : '초대코드를 만들지 못했습니다.') }
+    catch (reason) { setMessage(reason instanceof Error ? reason.message : '임시 링크를 만들지 못했습니다.') }
     finally { setBusy(false) }
   }
 
   async function copy() {
-    if (!invite) return
-    try { await navigator.clipboard.writeText(invite.code); setMessage('복사했습니다. 초대할 보조교사에게 보내주세요.') }
-    catch { codeInput.current?.select(); setMessage('코드가 선택됐습니다. 복사 메뉴를 사용해주세요.') }
+    if (!link) return
+    try { await navigator.clipboard.writeText(link.href); setMessage('복사했습니다. 당일 출석을 맡을 선생님에게 보내주세요.') }
+    catch { codeInput.current?.select(); setMessage('링크가 선택됐습니다. 복사 메뉴를 사용해주세요.') }
   }
 
   return <div className="modal-backdrop"><section className="small-dialog invite-dialog" role="dialog" aria-modal="true" aria-labelledby="invite-title">
     <button className="icon-button close-button" onClick={onClose} aria-label="닫기"><X /></button>
-    <h2 id="invite-title">보조교사 초대</h2>
-    <p>코드는 30분 동안 사용할 수 있습니다. 이번 주 출석을 맡을 보조교사에게만 전달해주세요.</p>
+    <h2 id="invite-title">임시교사 초대</h2>
+    <p>링크로 30분 안에 로그인할 수 있습니다. 당일 출석을 맡을 선생님에게만 전달해주세요.</p>
     {invite ? <>
-      <label htmlFor="issued-code">초대코드</label>
-      <input id="issued-code" readOnly ref={codeInput} value={invite.code} onFocus={(event) => event.currentTarget.select()} />
+      <label htmlFor="issued-code">임시 링크</label>
+      <input id="issued-code" readOnly ref={codeInput} value={link?.href ?? ''} onFocus={(event) => event.currentTarget.select()} />
       <small>사용 기한 {new Date(invite.expiresAt).toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit' })}</small>
-      <button className="primary-button" onClick={() => void copy()}><Clipboard /> 초대코드 복사</button>
-      <button className="back-link" onClick={() => void issue()}>새 코드 만들기</button>
-    </> : <button className="primary-button" onClick={() => void issue()} disabled={busy}>{busy ? '만드는 중…' : '30분 초대코드 만들기'}</button>}
+      <button className="primary-button" onClick={() => void copy()}><Clipboard /> 임시 링크 복사</button>
+      <button className="back-link" onClick={() => void issue()}>새 링크 만들기</button>
+    </> : <button className="primary-button" onClick={() => void issue()} disabled={busy}>{busy ? '만드는 중…' : '30분 임시 링크 만들기'}</button>}
     {message && <p role="status">{message}</p>}
   </section></div>
 }
@@ -494,7 +509,7 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
     if (!normalized) return
     setManageBusy(true); setError('')
     try { const corrected = await api.correctAssistantName(normalized); setData(corrected); setNameEditOpen(false) }
-    catch (reason) { setError(reason instanceof Error ? reason.message : '보조교사 이름을 수정하지 못했습니다.') }
+    catch (reason) { setError(reason instanceof Error ? reason.message : '임시교사 이름을 수정하지 못했습니다.') }
     finally { setManageBusy(false) }
   }
 
@@ -503,7 +518,7 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
     <header className="attendance-header">
       <div><p className="eyebrow">새벽이슬 청소년부</p><h1>{data?.crewName ?? profile?.crewName ?? '출석체크'}</h1></div>
       <button className="header-user" onClick={assistantMode ? () => setNameEditOpen(true) : undefined}>
-        <span>{data?.actor.name ?? profile?.name}</span><small>{assistantMode ? '보조교사 · 이름 수정' : '담당교사'}</small>
+        <span>{data?.actor.name ?? profile?.name}</span><small>{assistantMode ? '임시교사 · 이름 수정' : '담당교사'}</small>
       </button>
       <ThemeControl variant="compact" />
       <button className="icon-button" onClick={onLogout} aria-label="나가기"><LogOut /></button>
@@ -525,7 +540,7 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
     {data && <>
       {!assistantMode && <div className="teacher-quick-actions">
         <button className="secondary-button" disabled={!online} onClick={() => { setRegistryNotice(''); setRegisterOpen(true) }}><UserPlus /> 새가족 등록</button>
-        <button className="secondary-button" disabled={!online} onClick={() => setInviteOpen(true)}><Users /> 보조교사 초대</button>
+        <button className="secondary-button" disabled={!online} onClick={() => setInviteOpen(true)}><Users /> 임시교사 초대</button>
       </div>}
       {registryNotice && <p className="registry-success" role="status">{registryNotice}</p>}
       {!!data.announcements.length && <section className="announcement-stack" aria-label="임원 공지">
@@ -569,7 +584,7 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
             membershipStatus: 'active', attendanceStatus: 'unchecked', sortOrder: current.members.length }] } : current)
         } else void load()
       }} />}
-    {nameEditOpen && <div className="modal-backdrop"><form className="small-dialog" onSubmit={correctAssistantName}><button type="button" className="icon-button close-button" onClick={() => setNameEditOpen(false)} aria-label="닫기"><X /></button><h2>보조교사 이름 수정</h2><p>현재 세션의 표시 이름이 바뀌며 이전 이름도 변경 이력에 남습니다.</p><label htmlFor="corrected-name">보조교사 이름</label><input id="corrected-name" disabled={manageBusy} value={assistantName} onChange={(event) => setAssistantName(event.target.value)} /><button className="primary-button" disabled={manageBusy}>{manageBusy ? '수정 중…' : '이름 수정'}</button></form></div>}
+    {nameEditOpen && <div className="modal-backdrop"><form className="small-dialog" onSubmit={correctAssistantName}><button type="button" className="icon-button close-button" onClick={() => setNameEditOpen(false)} aria-label="닫기"><X /></button><h2>임시교사 이름 수정</h2><p>현재 세션의 표시 이름이 바뀌며 이전 이름도 변경 이력에 남습니다.</p><label htmlFor="corrected-name">임시교사 이름</label><input id="corrected-name" disabled={manageBusy} value={assistantName} onChange={(event) => setAssistantName(event.target.value)} /><button className="primary-button" disabled={manageBusy}>{manageBusy ? '수정 중…' : '이름 수정'}</button></form></div>}
     {pinChangeOpen && <PinChangeDialog onClose={() => setPinChangeOpen(false)} />}
     {detailMember && data && <StudentDetailsDialog member={detailMember} fields={data.customFields} assistantMode={assistantMode} onClose={() => setDetailMember(null)} onSave={async (details) => {
       const updated = await api.updateAttendanceDetails(data.sessionId, detailMember.membershipId, details, assistantMode)
@@ -628,7 +643,7 @@ function StudentDetailsDialog({ member, fields, assistantMode, onClose, onSave }
     <label>결석·특수 사유<textarea value={reason} onChange={(event) => setReason(event.target.value)} placeholder="예: 감기 증상, 가족 일정, 연락 안 됨" maxLength={500} /></label>
     {!assistantMode && <label>임원이 계속 알아야 할 학생 비고<textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="예: 장학금 신청 서류 확인 필요" maxLength={1000} /></label>}
     {!!fields.length && <div className="temporary-fields"><h3>임원 요청 확인사항</h3>{fields.map((field) => <label key={field.id}>{field.title}{field.description && <small>{field.description}</small>}{field.fieldType === 'select' ? <select required={field.required} value={responses[field.id] ?? ''} onChange={(event) => setResponses({ ...responses, [field.id]: event.target.value })}><option value="">선택해주세요</option>{field.options.map((option) => <option key={option}>{option}</option>)}</select> : <input required={field.required} value={responses[field.id] ?? ''} onChange={(event) => setResponses({ ...responses, [field.id]: event.target.value })} />}</label>)}</div>}
-    {assistantMode && <p className="privacy-note"><AlertTriangle size={16} />보조교사는 당일 사유와 임시 확인사항만 작성할 수 있습니다.</p>}
+    {assistantMode && <p className="privacy-note"><AlertTriangle size={16} />임시교사는 당일 사유와 임시 확인사항만 작성할 수 있습니다.</p>}
     {error && <p className="inline-error" role="alert">{error}</p>}
     <button className="primary-button" disabled={busy}>{busy ? '저장 중…' : '사유·비고 저장'}</button>
   </form></div>
@@ -920,7 +935,7 @@ function membershipLabel(value: string) { return value === 'active' ? '활동' :
 function contactLabel(value?: ContactStatus) { return value === 'no_answer' ? '연락 안 됨' : value === 'contacted' ? '연락 완료' : value === 'other' ? '기타' : '아직 연락 안 함' }
 function eventDescription(row: AttendanceEventRow) {
   if (row.eventType === 'details_updated') return '사유·비고 수정'
-  if (row.eventType === 'assistant_name_corrected') return '보조교사 이름 수정'
+  if (row.eventType === 'assistant_name_corrected') return '임시교사 이름 수정'
   if (row.eventType === 'legacy_import') return '기존 기록 이관'
   if (row.oldStatus || row.newStatus) return `${attendanceLabel(row.oldStatus ?? 'unchecked')} → ${attendanceLabel(row.newStatus ?? 'unchecked')}`
   return row.eventType

@@ -354,7 +354,11 @@ async function getAttendance(req: Request, body: Json) {
 }
 
 const ASSISTANT_INVITE_MS = 30 * 60_000
-const invalidAssistantInvite = '유효한 초대코드가 필요합니다. 담당교사에게 새 코드를 요청해주세요.'
+const invalidAssistantInvite = '유효한 임시 링크가 필요합니다. 담당교사에게 새 링크를 요청해주세요.'
+
+function nextKstMidnight(date: string) {
+  return Date.parse(date + 'T00:00:00+09:00') + 24 * 60 * 60_000
+}
 
 async function assistantInviteSignature(crewId: string, expires: number, date: string) {
   if (PIN_PEPPER.length < 32) throw new Error('보조교사 초대 기능 설정이 필요합니다.')
@@ -367,14 +371,15 @@ async function issueAssistantInvite(req: Request, body: Json) {
   await assertCrewAccess(profile, crewId)
   const { data: crew, error } = await admin.from('crews').select('id').eq('id', crewId).eq('active', true).single()
   if (error || !crew) throw new Error('사용할 수 없는 크루입니다.')
-  const expires = Date.now() + ASSISTANT_INVITE_MS
-  const signature = await assistantInviteSignature(crew.id, expires, kstThisWeekSunday())
+  const date = kstDate()
+  const expires = Math.min(Date.now() + ASSISTANT_INVITE_MS, nextKstMidnight(date))
+  const signature = await assistantInviteSignature(crew.id, expires, date)
   return { code: `${crew.id}.${expires}.${signature}`, expiresAt: new Date(expires).toISOString() }
 }
 
 async function assistantStart(body: Json) {
   const name = cleanName(body.name)
-  if (name.length < 2) throw new Error('보조교사 이름을 입력해주세요.')
+  if (name.length < 2) throw new Error('임시교사 이름을 입력해주세요.')
   const code = typeof body.inviteCode === 'string' ? body.inviteCode.trim().toLowerCase() : ''
   const parts = /^([0-9a-f-]{36})\.(\d{13})\.([0-9a-f]{24})$/.exec(code)
   if (!parts) throw new Error(invalidAssistantInvite)
@@ -382,11 +387,14 @@ async function assistantStart(body: Json) {
   const expires = Number(expiry)
   const now = Date.now()
   if (expires <= now || expires > now + ASSISTANT_INVITE_MS) throw new Error(invalidAssistantInvite)
-  const date = kstThisWeekSunday()
+  const date = kstDate()
   const expected = await assistantInviteSignature(crewId, expires, date)
   if (!constantTimeEqual(signature, expected)) throw new Error(invalidAssistantInvite)
-  const { data: crew, error: crewError } = await admin.from('crews').select('id').eq('id', crewId).eq('active', true).single()
+  const { data: crew, error: crewError } = await admin.from('crews').select('id,name').eq('id', crewId).eq('active', true).single()
   if (crewError || !crew) throw new Error('사용할 수 없는 크루입니다.')
+  const normalizeCrewName = (value: string) => value.normalize('NFC').replace(/\s+/g, '').toLowerCase()
+  const crewName = typeof body.crewName === 'string' ? body.crewName.slice(0, 60) : ''
+  if (normalizeCrewName(crewName) !== normalizeCrewName(crew.name)) throw new Error('임시 링크에 지정된 크루 이름과 일치하지 않습니다.')
   const { data: sessionId, error } = await admin.rpc('ensure_attendance_session', { target_crew: crewId, target_date: date })
   if (error) throw error
   const token = 'v2.' + randomToken()
@@ -395,7 +403,7 @@ async function assistantStart(body: Json) {
     attendance_session_id: sessionId,
     display_name: name,
     token_hash: await sha256(token),
-    expires_at: new Date(Date.now() + 8 * 60 * 60_000).toISOString(),
+    expires_at: new Date(Math.min(Date.now() + 8 * 60 * 60_000, nextKstMidnight(date))).toISOString(),
   }).select('id').single()
   if (assistantError) throw assistantError
   return buildAttendance(sessionId, { type: 'assistant', name }, token)
@@ -404,7 +412,7 @@ async function assistantStart(body: Json) {
 async function correctAssistantName(body: Json) {
   const assistant = await assistantFromToken(body.token)
   const name = cleanName(body.name)
-  if (name.length < 2) throw new Error('보조교사 이름을 입력해주세요.')
+  if (name.length < 2) throw new Error('임시교사 이름을 입력해주세요.')
   const oldName = assistant.display_name
   const { error } = await admin.from('assistant_sessions').update({ display_name: name, corrected_at: new Date().toISOString() }).eq('id', assistant.id)
   if (error) throw error
