@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   BarChart3,
@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react'
 import { api, isDemoMode } from './lib/api'
+import { useAppUpdate } from './lib/appUpdate'
 import { toggledAttendanceStatus, updateManyMemberAttendances, updateMemberAttendance } from './lib/attendanceState'
 import { thisWeekSunday } from './lib/date'
 import { buildReportText, downloadText, rowsToCsv } from './lib/export'
@@ -88,24 +89,26 @@ function App() {
     document.documentElement.dataset.appUpdateIdle = String(safeToUpdate)
     if (safeToUpdate) notifyAndroidUpdateIdle()
   }, [safeToUpdate])
-  const updateNotice = <PwaUpdateNotice automatic={safeToUpdate} />
+  const update = useAppUpdate(safeToUpdate)
+  const updateNotice = <PwaUpdateNotice automatic={safeToUpdate} update={update} />
 
   if (screen === 'login') {
-    return <>{updateNotice}<LoginPage onLogin={(nextProfile) => {
+    return <LoginPage updateNotice={updateNotice} onLogin={(nextProfile) => {
       setProfile(nextProfile)
       setScreen(nextProfile.role === 'executive' ? 'dashboard' : 'attendance')
     }} onAssistant={(nextSnapshot) => {
       setAssistantMode(true)
       setSnapshot(nextSnapshot)
       setScreen('attendance')
-    }} /></>
+    }} />
   }
 
   if (screen === 'dashboard' && profile?.role === 'executive') {
-    return <>{updateNotice}<ExecutiveDashboard profile={profile} onLogout={logout} /><FeedbackButton onClick={() => setFeedbackOpen(true)} />{feedbackOpen && <FeedbackDialog actorName={profile.name} actorRole="executive" page="임원 화면" onClose={() => setFeedbackOpen(false)} />}</>
+    return <><ExecutiveDashboard profile={profile} onLogout={logout} updateNotice={updateNotice} /><FeedbackButton onClick={() => setFeedbackOpen(true)} />{feedbackOpen && <FeedbackDialog actorName={profile.name} actorRole="executive" page="임원 화면" onClose={() => setFeedbackOpen(false)} />}</>
   }
 
-  return <>{updateNotice}<AttendancePage
+  return <><AttendancePage
+    updateNotice={updateNotice}
     profile={profile}
     initialSnapshot={snapshot}
     assistantMode={assistantMode}
@@ -114,7 +117,8 @@ function App() {
   /><FeedbackButton onClick={() => setFeedbackOpen(true)} />{feedbackOpen && <FeedbackDialog actorName={snapshot?.actor.name ?? profile?.name ?? '보조교사'} actorRole={assistantMode ? 'assistant' : 'teacher'} page="출석체크" onClose={() => setFeedbackOpen(false)} />}</>
 }
 
-function LoginPage({ onLogin, onAssistant }: {
+function LoginPage({ updateNotice, onLogin, onAssistant }: {
+  updateNotice: ReactNode
   onLogin: (profile: AuthenticatedProfile) => void
   onAssistant: (snapshot: AttendanceSnapshot) => void
 }) {
@@ -170,10 +174,13 @@ function LoginPage({ onLogin, onAssistant }: {
   }
 
   return <main className="login-shell">
-    <header className="login-toolbar">
-      <div className="login-wordmark"><div className="brand-mark small" aria-hidden="true"><span /></div><span>생명샘동천교회</span></div>
-      <div className="login-tools"><PwaInstallControl /><ThemeControl variant="compact" /></div>
-    </header>
+    <div>
+      <header className="login-toolbar">
+        <div className="login-wordmark"><div className="brand-mark small" aria-hidden="true"><span /></div><span>생명샘동천교회</span></div>
+        <div className="login-tools"><PwaInstallControl /><ThemeControl variant="compact" /></div>
+      </header>
+      {updateNotice}
+    </div>
     <div className="login-content">
     <section className="login-hero">
       <h1>새벽이슬 청소년부<br />출석관리</h1>
@@ -377,7 +384,8 @@ function AssistantInviteDialog({ crewId, onClose }: { crewId: string; onClose: (
   </section></div>
 }
 
-function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLogout }: {
+function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLogout, updateNotice }: {
+  updateNotice: ReactNode
   profile: AuthenticatedProfile | null
   initialSnapshot: AttendanceSnapshot | null
   assistantMode: boolean
@@ -500,6 +508,7 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
       <ThemeControl variant="compact" />
       <button className="icon-button" onClick={onLogout} aria-label="나가기"><LogOut /></button>
     </header>
+    {updateNotice}
     <section className="attendance-sticky" aria-label="출석 날짜와 인원">
       <div className="attendance-date-control">
         <label htmlFor="attendance-date">출석 날짜</label>
@@ -626,7 +635,7 @@ function StudentDetailsDialog({ member, fields, assistantMode, onClose, onSave }
 }
 
 type AdminTab = 'overview' | 'records' | 'notices' | 'feedback' | 'crews' | 'teachers' | 'students' | 'events' | 'annual'
-function ExecutiveDashboard({ profile, onLogout }: { profile: AuthenticatedProfile; onLogout: () => void }) {
+function ExecutiveDashboard({ profile, onLogout, updateNotice }: { profile: AuthenticatedProfile; onLogout: () => void; updateNotice: ReactNode }) {
   const [tab, setTab] = useState<AdminTab>('overview')
   const [mobileNav, setMobileNav] = useState(false)
   const [filters, setFilters] = useState({ from: thisWeekSunday(), to: thisWeekSunday(), crew: '', student: '', status: '', actor: '', notes: '' })
@@ -717,6 +726,7 @@ function ExecutiveDashboard({ profile, onLogout }: { profile: AuthenticatedProfi
     </aside>
     <main className="dashboard-main">
       <header className="dashboard-header"><button className="mobile-menu" onClick={() => setMobileNav(!mobileNav)} aria-label="메뉴"><Menu /></button><h1>{nav.find(([id]) => id === tab)?.[1]}</h1>{(tab === 'overview' || tab === 'records') && <div className="export-buttons"><button onClick={txt}><Download />TXT</button><button onClick={csv}><Download />CSV</button><button onClick={() => void xlsx()}><Download />출석 XLSX</button></div>}</header>
+      {updateNotice}
       {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="닫기"><X /></button></div>}
       {(tab === 'overview' || tab === 'records') && <>
         <section className="filter-bar" aria-label="출석 조회 조건">

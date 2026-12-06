@@ -106,7 +106,7 @@ export function useAppUpdate(automatic: boolean) {
   }, [available])
 
   useEffect(() => {
-    if (!automatic || !available || available.commit === dismissed) return
+    if (!automatic || !available) return
     // Do not refresh a login dialog or typed login/search field. A cache serving
     // old HTML under the versioned URL should never trigger a reload loop.
     if (new URLSearchParams(window.location.search).get('app-release') === available.commit) return
@@ -114,7 +114,7 @@ export function useAppUpdate(automatic: boolean) {
     idle()
     const interval = window.setInterval(idle, 1200)
     return () => window.clearInterval(interval)
-  }, [automatic, available, dismissed, activate])
+  }, [automatic, available, activate])
 
   return {
     needRefresh: available !== null && dismissed !== available.commit,

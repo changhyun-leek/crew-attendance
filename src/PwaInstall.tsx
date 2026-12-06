@@ -1,4 +1,4 @@
-import { useAppUpdate } from './lib/appUpdate'
+import type { useAppUpdate } from './lib/appUpdate'
 import { isAndroidApp } from './lib/platform'
 import { useEffect, useMemo, useState } from 'react'
 import { Download, ExternalLink, Monitor, RefreshCw, Share2, Smartphone, X } from 'lucide-react'
@@ -139,8 +139,8 @@ export function PwaInstallControl() {
   </>
 }
 
-export function PwaUpdateNotice({ automatic }: { automatic: boolean }) {
-  const { needRefresh, updating, activate, dismiss } = useAppUpdate(automatic)
+export function PwaUpdateNotice({ automatic, update }: { automatic: boolean; update: ReturnType<typeof useAppUpdate> }) {
+  const { needRefresh, updating, activate, dismiss } = update
 
   if (!needRefresh) return null
 
