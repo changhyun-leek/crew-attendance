@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">새벽이슬 출석</string>
+  <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    <item name="android:statusBarColor">#4c1d95</item>
+    <item name="android:navigationBarColor">#251443</item>
+    <item name="android:windowBackground">#faf5ff</item>
+  </style>
+</resources>

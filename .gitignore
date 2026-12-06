@@ -16,3 +16,4 @@ docs/rendered/
 supabase/.temp/
 __pycache__/
 *.py[cod]
+/android/out/

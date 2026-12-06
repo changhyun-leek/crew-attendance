@@ -1,12 +1,20 @@
 # 운영 배포
 
+## 현재 운영 경로
+
+운영 주소는 https://changhyun-leek.github.io/crew-attendance/ 입니다. 기존 Supabase Free 프로젝트가 공유 저장소이고, GitHub Pages에서 화면을 배포합니다. 같은 Supabase 프로젝트에 다른 앱의 기능도 있어 명단 작업은 출석 앱 스키마와 서버 함수에서 진행합니다. 적용된 마이그레이션 목록을 확인하고 이 저장소의 과거 로컬 이력을 공유 프로젝트에 일괄 적용하지 마세요.
+
+학생·교사 명단 전환은 임원 화면의 **연간 명단 가져오기**에서 실행합니다. 2026년 1회 이관은 아래 이력으로 남아 있습니다. 이전 연도 출석을 보존하고, 등록 교적부 인적사항은 일반 출석 보고와 별도로 취급합니다.
+
+Android APK는 Windows의 JDK와 Android SDK 빌드 도구 35.0.0을 사용해 `android/build.ps1`로 서명·검증합니다. 빌드에는 `SAEBYEOKISEUL_KEYSTORE`과 `SAEBYEOKISEUL_KEY_PASSWORD` 환경변수가 필요합니다. 버전 업데이트에 같은 서명키를 사용합니다. APK 안의 주소가 운영 웹앱을 불러오므로 웹 기능 수정은 Pages 배포로 반영됩니다.
+
 ## 1. 기존 데이터 백업
 
 ```powershell
 node scripts/backup-legacy.mjs
 ```
 
-출력된 인원·출석 건수를 기록하고 `legacy-backups` 파일을 별도 보관합니다.
+기존 V1 테이블은 공개 권한을 닫았으므로 운영 관리자 키를 안전한 환경변수로 전달합니다. 출력된 인원·출석 건수를 기록하고 `legacy-backups` 파일을 별도 보관합니다.
 
 ## 2. Supabase 연결
 

@@ -31,9 +31,25 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://zzavmguguvuqgdblmkcj.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      - name: Record deployed commit
+        run: node -e 'require("node:fs").writeFileSync("dist/deploy-stamp.json", JSON.stringify({commit: process.env.GITHUB_SHA}))'
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
       - id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Verify public release
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for attempt in {1..10}; do
+            stamp="$(curl --fail --silent --show-error "${PAGE_URL%/}/deploy-stamp.json?${GITHUB_SHA}" || true)"
+            if [[ "$stamp" == "{\"commit\":\"${GITHUB_SHA}\"}" ]] && curl --fail --silent --show-error "${PAGE_URL%/}/guide/" > /dev/null; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Could not verify ${GITHUB_SHA} at ${PAGE_URL}"
+          exit 1

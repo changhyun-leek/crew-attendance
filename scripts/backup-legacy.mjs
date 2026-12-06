@@ -2,8 +2,9 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 const baseUrl = process.env.SUPABASE_URL ?? 'https://zzavmguguvuqgdblmkcj.supabase.co'
-const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? 'sb_publishable_VY0sNxSFQgHMSItmR5q5pw_4tpdrxWb'
-const headers = { apikey: key, Authorization: `Bearer ${key}` }
+const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+if (!key) throw new Error('운영 DB 관리자 키를 SUPABASE_SERVICE_ROLE_KEY 환경변수로 전달해주세요.')
+const headers = { apikey: key, ...(key.startsWith('sb_secret_') ? {} : { Authorization: `Bearer ${key}` }) }
 
 async function read(table, order) {
   const response = await fetch(`${baseUrl}/rest/v1/${table}?select=*&order=${order}`, { headers })

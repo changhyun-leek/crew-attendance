@@ -617,3 +617,78 @@ td small { display: block; color: var(--muted); font-size: 10px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+.teacher-lookup { display: flex; flex-wrap: wrap; align-items: stretch; gap: .7rem; margin-bottom: .75rem; }
+.teacher-lookup .teacher-search { flex: 1 1 14rem; margin: 0; }
+.invite-dialog { display: grid; gap: .65rem; }
+.invite-dialog > input { width: 100%; }
+.assistant-tools { margin: 1rem 0; }
+.login-footer a, .pwa-guide-link { color: var(--accent, #7346cf); font-weight: 700; }
+.teacher-quick-actions { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .55rem; margin: .7rem 0; }
+.teacher-quick-actions button { min-height: 46px; justify-content: center; white-space: nowrap; padding-inline: .55rem; }
+.registry-success { background: #dcfce7; color: #14532d; padding: .65rem .9rem; border-radius: 10px; }
+.student-registry-sheet { max-height: min(92dvh, 800px); overflow: auto; padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+.student-registry-sheet fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; gap: .75rem; }
+.student-registry-sheet input:not([type=checkbox]) { width: 100%; min-height: 44px; font-size: 16px; }
+.student-registry-sheet details { border: 1px solid var(--border); border-radius: 12px; padding: .7rem .9rem; }
+.student-registry-sheet summary { cursor: pointer; min-height: 34px; font-weight: 700; }
+.student-registry-sheet summary small { font-weight: 500; color: var(--muted); margin-left: .3rem; }
+.registry-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.registry-fields .registry-newcomer { display: flex; flex-direction: row; align-items: center; gap: .45rem; }
+.registry-admin-toolbar { display:flex; gap:.9rem; align-items:center; flex-wrap:wrap; margin-bottom:.85rem; }
+.registry-admin-toolbar small { color:var(--muted); }
+.annual-roster { display: grid; gap: 1.2rem; max-width: 1300px; }
+.roster-import-form { display:grid; grid-template-columns: minmax(9rem, .35fr) minmax(20rem, 1fr) auto; gap:.85rem; align-items:end; }
+.roster-import-form > label:first-child { display:grid; min-width:0; gap:.4rem; }
+.roster-import-form > label:first-child input { width:100%; }
+.roster-import-form > button.primary-button { justify-self:start; grid-column:1/-1; }
+.roster-import-form .secondary-button { justify-content:center; min-height:44px; text-decoration:none; }
+.roster-file { cursor:pointer; padding:.85rem; display:grid; grid-template-columns:auto 1fr; align-items:center; gap:.35rem .7rem; border:1px dashed #926bcb; border-radius:12px; min-width:0; }
+.roster-file svg { width:21px; }
+.roster-file small { display:block; margin-top:.2rem; color:var(--muted); }
+.roster-file input { grid-column:2; min-width:0; width:100%; font-size:.9rem; }
+.roster-read-summary, .roster-issues, .roster-import-form > .roster-check { grid-column:1/-1; overflow-wrap:anywhere; }
+.roster-read-summary p, .roster-result p { margin:.25rem 0 0; color:var(--muted); }
+.roster-progress { margin-bottom:0; }
+.roster-preview { display:grid; gap:1rem; }
+.roster-preview h2,.roster-preview h3 { margin:0 0 .5rem; }
+.roster-preview-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.6rem; }
+.roster-preview-stats div { border:1px solid var(--border); border-radius:12px; padding:.75rem .9rem; }
+.roster-preview-stats strong { display:block; margin-top:.23rem; font-size:1.36rem; }
+.roster-preview-stats small { color:var(--muted); }
+.roster-preview-columns { display:grid; grid-template-columns:1fr 1fr; gap:1rem; }
+.roster-check { min-width:0; border:1px solid var(--border); border-radius:12px; padding:.85rem; max-height:29rem; overflow:auto; }
+.roster-check table { width:100%; border-collapse:collapse; font-size:.92rem; }
+.roster-check td,.roster-check th { padding:.55rem .45rem; text-align:left; border-bottom:1px solid var(--border); }
+.roster-check select { max-width:100%; min-width:8rem; }
+.roster-check summary,.roster-review-removals summary,.roster-issues summary { cursor:pointer; padding:.5rem .25rem; font-weight:700; }
+.roster-review-removals { border-block:1px solid var(--border); padding:.4rem 0; }
+.roster-confirmation { display:grid; justify-items:start; gap:.75rem; }
+.roster-confirmation p { margin:0; }
+.roster-confirmation label { display:flex; align-items:center; gap:.4rem; }
+.roster-confirmation input { width:18px; height:18px; }
+.roster-result { display:flex; gap:.7rem; align-items:center; padding:.85rem; border-radius:12px; border:1px solid #5a996b; }
+@media(max-width:870px) { .roster-import-form { grid-template-columns:minmax(0,1fr) minmax(0,1fr); } .roster-file { grid-column:1/-1; } }
+@media(max-width:600px) {
+  .attendance-row button { min-height:44px; }
+  .roster-preview-columns { grid-template-columns:1fr; }
+  .roster-preview-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .registry-fields { grid-template-columns:minmax(0,1fr); }
+  .student-registry-sheet { max-height:87dvh; }
+}
+.management-page.roster-import, .management-page.roster-preview { grid-template-columns: minmax(0,1fr); }
+.roster-import-form { grid-template-columns: minmax(8rem,.33fr) minmax(0,1fr) max-content; }
+.roster-import-form .secondary-button { white-space:nowrap; padding-inline:.9rem; }
+.roster-import-form > .secondary-button:nth-of-type(2) { justify-self:start; }
+.registry-admin-toolbar { grid-column:1/-1; }
+.teacher-quick-actions { margin-inline:12px; }
+.student-registry-sheet fieldset > .primary-button { position:sticky; bottom:0; margin-top:.25rem; min-height:48px; }
+@media(max-width:600px) {
+  .roster-import-form { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .registry-fields { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.55rem; }
+  .registry-fields label { min-width:0; }
+}
+@media(max-width:360px) { .registry-fields { grid-template-columns:1fr; } }
+.roster-file { position:relative; min-height:66px; grid-template-columns:auto minmax(0,1fr); }
+.roster-file:focus-within { outline:3px solid #9667df; outline-offset:2px; }
+.roster-file input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }

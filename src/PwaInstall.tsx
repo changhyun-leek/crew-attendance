@@ -1,3 +1,4 @@
+import { isAndroidApp } from './lib/platform'
 import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, Download, ExternalLink, Monitor, RefreshCw, Share2, Smartphone, X } from 'lucide-react'
 
@@ -33,7 +34,7 @@ function installationSteps(platform: InstallPlatform, inAppBrowser: boolean) {
       ...(inAppBrowser ? ['먼저 화면의 메뉴에서 Safari로 열기 또는 다른 브라우저로 열기를 누릅니다.'] : []),
       'Safari 아래쪽의 공유 버튼을 누릅니다.',
       '메뉴에서 홈 화면에 추가를 누릅니다.',
-      '오른쪽 위의 추가를 누르면 홈 화면에 아이콘이 생깁니다.',
+      '웹 앱으로 열기가 보이면 켠 뒤 추가를 누릅니다.',
     ]
   }
   if (platform === 'android') {
@@ -63,7 +64,7 @@ function useServiceWorkerUpdate() {
   const [needRefresh, setNeedRefresh] = useState(false)
 
   useEffect(() => {
-    if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
+    if (isAndroidApp || !import.meta.env.PROD || !('serviceWorker' in navigator)) return
     let disposed = false
     let intervalId: number | undefined
     let activeRegistration: ServiceWorkerRegistration | undefined
@@ -145,7 +146,7 @@ export function PwaInstallControl() {
     return () => window.removeEventListener('keydown', closeOnEscape)
   }, [open])
 
-  if (installed) return null
+  if (isAndroidApp || installed) return null
 
   async function install() {
     if (!promptEvent) return
@@ -180,6 +181,7 @@ export function PwaInstallControl() {
           <div className="pwa-guide-title"><Share2 aria-hidden="true" /><strong>바로가기를 추가하려면</strong></div>
           <ol>{steps.map((step) => <li key={step}>{step}</li>)}</ol>
         </div>}
+        <a className="pwa-guide-link" href={import.meta.env.BASE_URL + 'guide/'}>기기별 화면 안내 보기</a>
         {message && <p className="inline-error" role="status">{message}</p>}
         <div className="pwa-safety-note"><CheckCircle2 aria-hidden="true" /><span>설치해도 출석 권한과 PIN 보안은 그대로 유지됩니다.</span></div>
       </section>
