@@ -1,6 +1,7 @@
+import { useAppUpdate } from './lib/appUpdate'
 import { isAndroidApp } from './lib/platform'
 import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, Download, ExternalLink, Monitor, RefreshCw, Share2, Smartphone, X } from 'lucide-react'
+import { Download, ExternalLink, Monitor, RefreshCw, Share2, Smartphone, X } from 'lucide-react'
 
 interface InstallChoice {
   outcome: 'accepted' | 'dismissed'
@@ -59,58 +60,6 @@ function installationSteps(platform: InstallPlatform, inAppBrowser: boolean) {
   ]
 }
 
-function useServiceWorkerUpdate() {
-  const [registration, setRegistration] = useState<ServiceWorkerRegistration | null>(null)
-  const [needRefresh, setNeedRefresh] = useState(false)
-
-  useEffect(() => {
-    if (isAndroidApp || !import.meta.env.PROD || !('serviceWorker' in navigator)) return
-    let disposed = false
-    let intervalId: number | undefined
-    let activeRegistration: ServiceWorkerRegistration | undefined
-
-    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, {
-      scope: import.meta.env.BASE_URL,
-      updateViaCache: 'none',
-    }).then((nextRegistration) => {
-      if (disposed) return
-      activeRegistration = nextRegistration
-      setRegistration(nextRegistration)
-      if (nextRegistration.waiting && navigator.serviceWorker.controller) setNeedRefresh(true)
-      nextRegistration.addEventListener('updatefound', () => {
-        const worker = nextRegistration.installing
-        if (!worker) return
-        worker.addEventListener('statechange', () => {
-          if (worker.state === 'installed' && navigator.serviceWorker.controller) setNeedRefresh(true)
-        })
-      })
-      intervalId = window.setInterval(() => void nextRegistration.update(), 60 * 60 * 1000)
-    }).catch(() => undefined)
-
-    const updateWhenVisible = () => {
-      if (document.visibilityState === 'visible') void activeRegistration?.update()
-    }
-    document.addEventListener('visibilitychange', updateWhenVisible)
-    return () => {
-      disposed = true
-      if (intervalId) window.clearInterval(intervalId)
-      document.removeEventListener('visibilitychange', updateWhenVisible)
-    }
-  }, [])
-
-  function updateServiceWorker() {
-    const waiting = registration?.waiting
-    if (!waiting) {
-      void registration?.update()
-      return
-    }
-    navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload(), { once: true })
-    waiting.postMessage({ type: 'SKIP_WAITING' })
-  }
-
-  return { needRefresh, setNeedRefresh, updateServiceWorker }
-}
-
 export function PwaInstallControl() {
   const [promptEvent, setPromptEvent] = useState<BeforeInstallPromptEvent | null>(null)
   const [open, setOpen] = useState(false)
@@ -146,7 +95,8 @@ export function PwaInstallControl() {
     return () => window.removeEventListener('keydown', closeOnEscape)
   }, [open])
 
-  if (isAndroidApp || installed) return null
+  const legacyAndroid = isAndroidApp && /SaebyeokiseulAndroid\/1\.0(?:\s|$)/.test(navigator.userAgent)
+  if ((isAndroidApp && !legacyAndroid) || installed) return null
 
   async function install() {
     if (!promptEvent) return
@@ -163,40 +113,40 @@ export function PwaInstallControl() {
   }
 
   const PlatformIcon = environment.platform === 'desktop' ? Monitor : Smartphone
+  const android = environment.platform === 'android'
 
   return <>
-    <button className="pwa-install-launcher" onClick={() => setOpen(true)} aria-label="홈 화면 바로가기 안내 열기, 선택 기능">
+    <button className="pwa-install-launcher" onClick={() => setOpen(true)} aria-label="앱 다운로드">
       <Download aria-hidden="true" />
-      <span><strong>홈 화면 바로가기</strong><small>선택 기능</small></span>
+      <span>앱 다운로드</span>
     </button>
     {open && <div className="modal-backdrop pwa-modal-backdrop" role="presentation">
       <section className="small-dialog pwa-install-dialog" role="dialog" aria-modal="true" aria-labelledby="pwa-install-title">
         <button type="button" className="icon-button close-button" onClick={() => setOpen(false)} aria-label="설치 안내 닫기"><X /></button>
         <div className="pwa-dialog-icon"><PlatformIcon aria-hidden="true" /></div>
-        <p className="eyebrow">선택 기능</p>
-        <h2 id="pwa-install-title">홈 화면 바로가기</h2>
-        <p className="pwa-install-copy"><strong>설치 없이도 지금 열린 링크에서 바로 출석할 수 있습니다.</strong><br />원할 때만 홈 화면이나 바탕 화면에 아이콘을 추가해 더 빠르게 열어보세요.</p>
+        <h2 id="pwa-install-title">앱 다운로드</h2>
+        <p className="pwa-install-copy">기기에 설치해 아이콘으로 바로 열 수 있습니다. 웹에서 그대로 출석할 수도 있습니다.</p>
+        {android && <a className="primary-button pwa-install-now apk-download" href="https://github.com/changhyun-leek/crew-attendance/releases/latest/download/saebyeokiseul-android.apk"><Download aria-hidden="true" />안드로이드 앱 받기</a>}
         {environment.inAppBrowser && <div className="pwa-browser-warning" role="status"><ExternalLink aria-hidden="true" /><span>카카오톡 안에서는 설치가 제한될 수 있습니다. 먼저 다른 브라우저로 열어주세요.</span></div>}
-        {promptEvent ? <button type="button" className="primary-button pwa-install-now" onClick={() => void install()}><Download aria-hidden="true" />홈 화면에 추가하기 (선택)</button> : <div className="pwa-manual-guide">
-          <div className="pwa-guide-title"><Share2 aria-hidden="true" /><strong>바로가기를 추가하려면</strong></div>
+        {promptEvent ? <button type="button" className={android ? "secondary-button pwa-install-now" : "primary-button pwa-install-now"} onClick={() => void install()}><Download aria-hidden="true" />웹앱 설치</button> : <div className="pwa-manual-guide">
+          <div className="pwa-guide-title"><Share2 aria-hidden="true" /><strong>웹앱 설치 방법</strong></div>
           <ol>{steps.map((step) => <li key={step}>{step}</li>)}</ol>
         </div>}
         <a className="pwa-guide-link" href={import.meta.env.BASE_URL + 'guide/'}>기기별 화면 안내 보기</a>
         {message && <p className="inline-error" role="status">{message}</p>}
-        <div className="pwa-safety-note"><CheckCircle2 aria-hidden="true" /><span>설치해도 출석 권한과 PIN 보안은 그대로 유지됩니다.</span></div>
       </section>
     </div>}
   </>
 }
 
-export function PwaUpdateNotice() {
-  const { needRefresh, setNeedRefresh, updateServiceWorker } = useServiceWorkerUpdate()
+export function PwaUpdateNotice({ automatic }: { automatic: boolean }) {
+  const { needRefresh, updating, activate, dismiss } = useAppUpdate(automatic)
 
   if (!needRefresh) return null
 
   return <div className="pwa-update-notice" role="status">
-    <span><strong>새 버전이 준비되었습니다.</strong><small>출석 중이 아니라면 지금 업데이트해주세요.</small></span>
-    <button onClick={updateServiceWorker}><RefreshCw aria-hidden="true" />업데이트</button>
-    <button className="icon-button" onClick={() => setNeedRefresh(false)} aria-label="업데이트 안내 닫기"><X /></button>
+    <span><strong>새 버전이 있습니다</strong><small>{automatic ? '로그인 화면에서 자동으로 반영합니다.' : '출석이나 명단 저장을 마친 뒤 업데이트하세요.'}</small></span>
+    <button onClick={activate} disabled={updating}><RefreshCw aria-hidden="true" />{updating ? '업데이트 중…' : '지금 업데이트'}</button>
+    <button className="icon-button" onClick={dismiss} aria-label="업데이트 안내 닫기"><X /></button>
   </div>
 }

@@ -7,8 +7,13 @@ if (isAndroidApp) {
     if (event.data === 'saebyeokiseul-export-port' && event.ports.length === 1) {
       androidExportPort?.close()
       androidExportPort = event.ports[0]
+      if (document.documentElement.dataset.appUpdateIdle === 'true') notifyAndroidUpdateIdle()
     }
   })
+}
+
+export function notifyAndroidUpdateIdle() {
+  androidExportPort?.postMessage('attendance-update-idle')
 }
 
 export function downloadFile(filename: string, blob: Blob): void {

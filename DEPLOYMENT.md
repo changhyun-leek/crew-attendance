@@ -6,7 +6,9 @@
 
 학생·교사 명단 전환은 임원 화면의 **연간 명단 가져오기**에서 실행합니다. 2026년 1회 이관은 아래 이력으로 남아 있습니다. 이전 연도 출석을 보존하고, 등록 교적부 인적사항은 일반 출석 보고와 별도로 취급합니다.
 
-Android APK는 Windows의 JDK와 Android SDK 빌드 도구 35.0.0을 사용해 `android/build.ps1`로 서명·검증합니다. 빌드에는 `SAEBYEOKISEUL_KEYSTORE`과 `SAEBYEOKISEUL_KEY_PASSWORD` 환경변수가 필요합니다. 버전 업데이트에 같은 서명키를 사용합니다. APK 안의 주소가 운영 웹앱을 불러오므로 웹 기능 수정은 Pages 배포로 반영됩니다.
+Android APK는 Windows의 JDK와 Android SDK 빌드 도구 35.0.0을 사용해 `android/build.ps1`로 서명·검증합니다. 빌드에는 `SAEBYEOKISEUL_KEYSTORE`과 `SAEBYEOKISEUL_KEY_PASSWORD` 환경변수가 필요합니다. 버전 업데이트에 같은 서명키를 사용합니다. APK와 PC·iOS 설치형 웹앱 모두 같은 운영 주소를 엽니다. Vite가 번들의 배포 버전과 같은 `deploy-stamp.json`을 생성합니다. Pages 배포 후 세 기기에서 버전을 확인하고, 로그인 첫 화면에서 새 화면으로 이동합니다. 활동 중인 교사와 임원에게는 저장 후 갱신 안내가 표시됩니다.
+
+Android 실행 껍데기를 수정했을 때는 `versionCode`를 높여 서명한 APK를 `android-v<versionName>` 릴리스의 `saebyeokiseul-android.apk`로 올립니다. 파일을 확인한 뒤 `public/android-release.json`의 `versionCode`, `versionName`, `sha256`, `size`를 일치시켜 배포합니다. Android 앱 1.1.0부터 피드를 읽어 APK를 다운로드하고, 서명과 패키지·버전을 확인한 뒤 Android 표준 설치 화면을 사용합니다.
 
 ## 1. 기존 데이터 백업
 
