@@ -8,8 +8,8 @@
   "scope": "/crew-attendance/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#faf5ff",
-  "theme_color": "#4c1d95",
+  "background_color": "#f5f6f8",
+  "theme_color": "#644f7b",
   "categories": ["education", "productivity"],
   "icons": [
     { "src": "pwa-64x64.png", "sizes": "64x64", "type": "image/png" },
