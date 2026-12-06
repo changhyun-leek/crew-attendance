@@ -24,12 +24,13 @@ import {
   X,
 } from 'lucide-react'
 import { api, isDemoMode } from './lib/api'
-import { parseStoredNames, toggledAttendanceStatus, updateManyMemberAttendances, updateMemberAttendance } from './lib/attendanceState'
+import { toggledAttendanceStatus, updateManyMemberAttendances, updateMemberAttendance } from './lib/attendanceState'
 import { thisWeekSunday } from './lib/date'
 import { buildReportText, downloadText, rowsToCsv } from './lib/export'
 import { PwaInstallControl, PwaUpdateNotice } from './PwaInstall'
 import { ThemeControl } from './Theme'
 import { AttendanceReminderPanel, TeacherNotificationControl } from './PushNotifications'
+import { isAndroidApp } from './lib/platform'
 import type {
   AttendanceExportRow,
   AttendanceEventRow,
@@ -112,23 +113,49 @@ function LoginPage({ onLogin, onAssistant }: {
   })
   const [cards, setCards] = useState<CrewLoginCard[]>([])
   const [selected, setSelected] = useState<CrewLoginCard | null>(null)
-  const [assistantCard, setAssistantCard] = useState<CrewLoginCard | null>(null)
+  const [assistantOpen, setAssistantOpen] = useState(entry === 'assistant')
   const [query, setQuery] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(false)
+  const [searched, setSearched] = useState(false)
   const [error, setError] = useState('')
+  const currentSearch = useRef(0)
 
-  useEffect(() => {
-    api.loginCards().then(setCards).catch(() => setError('로그인 목록을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.')).finally(() => setLoading(false))
-  }, [])
-
-  const teachers = cards.filter((card) => card.role !== 'executive')
-  const executives = cards.filter((card) => card.role === 'executive')
-  const source = entry === 'executive' ? executives : teachers
-  const filtered = source.filter((card) => `${card.teacherName} ${card.crewName}`.includes(query.trim()))
+  async function findTeacher(event: FormEvent) {
+    event.preventDefault()
+    if ((entry !== 'teacher' && entry !== 'executive') || query.trim().length < 2) return
+    const id = ++currentSearch.current
+    setLoading(true)
+    setError('')
+    setCards([])
+    try {
+      const matches = await api.findLoginCards(query.trim(), entry)
+      if (id === currentSearch.current) {
+        setCards(matches)
+        setSearched(true)
+      }
+    } catch (reason) {
+      if (id === currentSearch.current) setError(reason instanceof Error ? reason.message : '교사 계정을 찾지 못했습니다.')
+    } finally {
+      if (id === currentSearch.current) setLoading(false)
+    }
+  }
 
   function openEntry(next: 'teacher' | 'executive' | 'assistant') {
+    if (next === 'assistant') {
+      setAssistantOpen(true)
+      return
+    }
     setEntry(next)
     setQuery('')
+    setCards([])
+    setSearched(false)
+    setError('')
+  }
+
+  function goBack() {
+    currentSearch.current += 1
+    setLoading(false)
+    setEntry('choose')
   }
 
   return <main className="login-shell">
@@ -137,43 +164,42 @@ function LoginPage({ onLogin, onAssistant }: {
       <div className="brand-mark" aria-hidden="true"><span /></div>
       <p className="eyebrow">생명샘동천교회</p>
       <h1>새벽이슬 청소년부<br />출석관리</h1>
-      <p className="hero-copy">담당 선생님 이름을 누르고 출석을 시작하세요.</p>
+      <p className="hero-copy">내 역할을 선택하고 출석을 시작하세요.</p>
       {isDemoMode && <span className="demo-badge">미리보기 · PIN 1234</span>}
     </section>
 
     <section className="login-panel" aria-labelledby="teacher-title">
-      {entry === 'choose' ? <>
+      {(entry === 'choose' || entry === 'assistant') ? <>
         <div className="section-heading"><div><p className="eyebrow">시작하기</p><h2 id="teacher-title">어떤 선생님이신가요?</h2></div><Users aria-hidden="true" /></div>
         <p className="large-guide">아래에서 해당하는 버튼을 눌러주세요.</p>
         <div className="role-entry-grid">
           <button onClick={() => openEntry('teacher')}><span className="role-number">1</span><span><strong>크루교사</strong><small>내 크루 출석체크와 학생 관리</small></span><span className="card-arrow">›</span></button>
           <button onClick={() => openEntry('executive')}><span className="role-number executive">2</span><span><strong>임원교사</strong><small>전체 출석, 공지와 보고사항 관리</small></span><span className="card-arrow">›</span></button>
-          <button onClick={() => openEntry('assistant')}><span className="role-number assistant">3</span><span><strong>보조교사</strong><small>이름만 입력하고 오늘 출석체크</small></span><span className="card-arrow">›</span></button>
+          <button onClick={() => openEntry('assistant')}><span className="role-number assistant">3</span><span><strong>보조교사</strong><small>담당교사의 초대코드로 출석체크</small></span><span className="card-arrow">›</span></button>
         </div>
       </> : <>
-        <button className="back-link" onClick={() => setEntry('choose')}>← 처음 선택으로</button>
-        <div className="section-heading"><div><p className="eyebrow">{entry === 'teacher' ? '크루교사' : entry === 'executive' ? '임원교사' : '보조교사'}</p><h2 id="teacher-title">{entry === 'assistant' ? '담당 크루를 선택해주세요' : '선생님 이름을 선택해주세요'}</h2></div>{entry === 'executive' ? <ShieldCheck /> : <Users />}</div>
-        <label className="teacher-search" htmlFor="teacher-search"><Search /><span>이름 검색</span><input id="teacher-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="선생님 이름을 입력하세요" autoComplete="off" /></label>
-        {loading && <LoadingBlock label="교사 목록을 불러오는 중" />}
+        <button className="back-link" onClick={goBack}>← 처음 선택으로</button>
+        <div className="section-heading"><div><p className="eyebrow">{entry === 'teacher' ? '크루교사' : '임원교사'}</p><h2 id="teacher-title">등록된 이름을 입력해주세요</h2></div>{entry === 'executive' ? <ShieldCheck /> : <Users />}</div>
+        <form className="teacher-lookup" onSubmit={findTeacher}>
+          <label className="teacher-search" htmlFor="teacher-search"><Search /><span>이름 검색</span><input id="teacher-search" value={query} onChange={(event) => { setQuery(event.target.value); setCards([]); setSearched(false); setError('') }} placeholder={isDemoMode ? (entry === 'executive' ? '예: 임원 관리자' : '예: 박지훈') : '등록된 이름 전체'} maxLength={40} autoComplete="name" disabled={loading} required /></label>
+          <button className="primary-button" disabled={loading || query.trim().length < 2}>계정 찾기</button>
+        </form>
+        {loading && <LoadingBlock label="교사 계정을 찾는 중" />}
         {error && <ErrorBlock message={error} />}
         <div className="teacher-grid">
-          {filtered.map((card) => <button className="teacher-card" key={card.teacherId} onClick={() => entry === 'assistant' ? setAssistantCard(card) : setSelected(card)}>
+          {cards.map((card) => <button className="teacher-card" key={card.teacherId} onClick={() => setSelected(card)}>
             <span className="avatar" aria-hidden="true">{card.teacherName.slice(0, 1)}</span>
             <span><strong>{card.teacherName} 선생님 {card.needsSetup && <em className="first-use-badge">처음 사용</em>}</strong><small>{card.crewName}</small></span>
             <span className="card-arrow" aria-hidden="true">›</span>
           </button>)}
-          {!loading && !filtered.length && <p className="empty-result">검색 결과가 없습니다. 이름을 다시 확인해주세요.</p>}
+          {searched && !loading && !cards.length && <p className="empty-result">검색 결과가 없습니다. 이름을 다시 확인해주세요.</p>}
         </div>
       </>}
     </section>
 
-    <footer className="login-footer">학생 출석 정보는 승인된 교사와 임원만 관리합니다.</footer>
-    {selected && (selected.needsSetup ? <FirstPinSetupModal card={selected} onClose={() => setSelected(null)} onSuccess={onLogin} /> : <PinModal card={selected} onClose={() => setSelected(null)} onAssistant={() => {
-      if (selected.role === 'executive') return
-      setAssistantCard(selected)
-      setSelected(null)
-    }} onSuccess={onLogin} />)}
-    {assistantCard && <AssistantModal card={assistantCard} onClose={() => setAssistantCard(null)} onSuccess={onAssistant} />}
+    <footer className="login-footer">학생 출석 정보는 승인된 교사와 임원만 관리합니다. <a href={import.meta.env.BASE_URL + 'guide/'}>설치 · 사용법</a></footer>
+    {selected && (selected.needsSetup ? <FirstPinSetupModal card={selected} onClose={() => setSelected(null)} onSuccess={onLogin} /> : <PinModal card={selected} onClose={() => setSelected(null)} onSuccess={onLogin} />)}
+    {assistantOpen && <AssistantModal onClose={() => { setAssistantOpen(false); if (entry === 'assistant') setEntry('choose') }} onSuccess={onAssistant} />}
   </main>
 }
 
@@ -216,10 +242,9 @@ function FirstPinSetupModal({ card, onClose, onSuccess }: {
   </div>
 }
 
-function PinModal({ card, onClose, onAssistant, onSuccess }: {
+function PinModal({ card, onClose, onSuccess }: {
   card: CrewLoginCard
   onClose: () => void
-  onAssistant: () => void
   onSuccess: (profile: AuthenticatedProfile) => void
 }) {
   const [pin, setPin] = useState('')
@@ -264,47 +289,78 @@ function PinModal({ card, onClose, onAssistant, onSuccess }: {
         <button disabled={busy || pin.length >= 6} onClick={() => setPin(`${pin}0`)}>0</button>
         <button className="keypad-confirm" aria-label="PIN 확인" disabled={busy || pin.length < 4} onClick={submit}>{busy ? <RefreshCw className="spin" /> : <Check />}</button>
       </div>
-      {card.role !== 'executive' && <button className="assistant-link" onClick={onAssistant}>보조교사로 출석하기</button>}
     </section>
   </div>
 }
 
-function AssistantModal({ card, onClose, onSuccess }: {
-  card: CrewLoginCard
+function AssistantModal({ onClose, onSuccess }: {
   onClose: () => void
   onSuccess: (snapshot: AttendanceSnapshot) => void
 }) {
-  const storageKey = `assistant-recent-${card.crewId}`
-  const [recent] = useState<string[]>(() => parseStoredNames(localStorage.getItem(storageKey)))
   const [name, setName] = useState('')
+  const [inviteCode, setInviteCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    const normalized = name.trim().replace(/\s+/g, ' ')
-    if (normalized.length < 2) return setError('보조교사 이름을 두 글자 이상 입력해주세요.')
     setBusy(true)
-    try {
-      const nextRecent = [normalized, ...recent.filter((value) => value !== normalized)].slice(0, 5)
-      localStorage.setItem(storageKey, JSON.stringify(nextRecent))
-      onSuccess(await api.assistantStart(card.crewId, normalized))
-    } catch (reason) { setError(reason instanceof Error ? reason.message : '출석 화면을 열지 못했습니다.') }
+    setError('')
+    try { onSuccess(await api.assistantStart(inviteCode.trim(), name.trim())) }
+    catch (reason) { setError(reason instanceof Error ? reason.message : '출석 화면을 열지 못했습니다.') }
     finally { setBusy(false) }
   }
 
   return <div className="modal-backdrop"><section className="assistant-sheet" role="dialog" aria-modal="true" aria-labelledby="assistant-title">
     <button className="icon-button close-button" onClick={onClose} aria-label="닫기"><X /></button>
-    <p className="eyebrow">{card.crewName}</p><h2 id="assistant-title">보조교사 출석체크</h2>
-    <p>변경 기록에 표시할 선생님 이름을 입력해주세요.</p>
-    {!!recent.length && <div className="recent-names"><span>최근 이름</span>{recent.map((value) => <button key={value} onClick={() => setName(value)}>{value}</button>)}</div>}
+    <h2 id="assistant-title">보조교사 출석체크</h2>
+    <p>담당교사에게 받은 초대코드를 붙여넣고 본인 이름을 입력해주세요.</p>
     <form onSubmit={submit}>
+      <label htmlFor="assistant-code">초대코드</label>
+      <input id="assistant-code" autoFocus required maxLength={90} autoComplete="off" autoCapitalize="none" spellCheck={false} value={inviteCode} onChange={(event) => setInviteCode(event.target.value)} />
+      {isDemoMode && <small>미리보기 초대코드 EXAMPLE-DEMO</small>}
       <label htmlFor="assistant-name">보조교사 이름</label>
-      <input id="assistant-name" autoFocus autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="예: 홍길동" maxLength={20} />
+      <input id="assistant-name" required minLength={2} maxLength={20} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="예: 정한별" />
       {error && <p className="inline-error" role="alert">{error}</p>}
-      <button className="primary-button" disabled={busy}>{busy ? '여는 중…' : '이 이름으로 출석체크'}</button>
+      <button className="primary-button" disabled={busy}>{busy ? '여는 중…' : '출석체크 열기'}</button>
     </form>
-    <p className="privacy-note"><AlertTriangle size={16} /> 당일 출석만 변경할 수 있으며 모든 변경에 입력한 이름이 남습니다.</p>
+    <p className="privacy-note"><AlertTriangle size={16} /> 이번 주 주일 출석만 변경할 수 있으며 입력한 이름이 변경 기록에 남습니다.</p>
+  </section></div>
+}
+
+function AssistantInviteDialog({ crewId, onClose }: { crewId: string; onClose: () => void }) {
+  const [invite, setInvite] = useState<Awaited<ReturnType<typeof api.assistantInvite>> | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const codeInput = useRef<HTMLInputElement>(null)
+
+  async function issue() {
+    setInvite(null)
+    setMessage('')
+    setBusy(true)
+    try { setInvite(await api.assistantInvite(crewId)) }
+    catch (reason) { setMessage(reason instanceof Error ? reason.message : '초대코드를 만들지 못했습니다.') }
+    finally { setBusy(false) }
+  }
+
+  async function copy() {
+    if (!invite) return
+    try { await navigator.clipboard.writeText(invite.code); setMessage('복사했습니다. 초대할 보조교사에게 보내주세요.') }
+    catch { codeInput.current?.select(); setMessage('코드가 선택됐습니다. 복사 메뉴를 사용해주세요.') }
+  }
+
+  return <div className="modal-backdrop"><section className="small-dialog invite-dialog" role="dialog" aria-modal="true" aria-labelledby="invite-title">
+    <button className="icon-button close-button" onClick={onClose} aria-label="닫기"><X /></button>
+    <h2 id="invite-title">보조교사 초대</h2>
+    <p>코드는 30분 동안 사용할 수 있습니다. 이번 주 출석을 맡을 보조교사에게만 전달해주세요.</p>
+    {invite ? <>
+      <label htmlFor="issued-code">초대코드</label>
+      <input id="issued-code" readOnly ref={codeInput} value={invite.code} onFocus={(event) => event.currentTarget.select()} />
+      <small>사용 기한 {new Date(invite.expiresAt).toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit' })}</small>
+      <button className="primary-button" onClick={() => void copy()}><Clipboard /> 초대코드 복사</button>
+      <button className="back-link" onClick={() => void issue()}>새 코드 만들기</button>
+    </> : <button className="primary-button" onClick={() => void issue()} disabled={busy}>{busy ? '만드는 중…' : '30분 초대코드 만들기'}</button>}
+    {message && <p role="status">{message}</p>}
   </section></div>
 }
 
@@ -315,6 +371,7 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
   online: boolean
   onLogout: () => void
 }) {
+  const [inviteOpen, setInviteOpen] = useState(false)
   const [date, setDate] = useState(initialSnapshot?.attendanceDate ?? thisWeekSunday())
   const [data, setData] = useState<AttendanceSnapshot | null>(initialSnapshot)
   const [loading, setLoading] = useState(!initialSnapshot)
@@ -466,7 +523,9 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
         {!assistantMode && <button className="secondary-button" onClick={() => setManageOpen(!manageOpen)}><Settings /> 학생 관리</button>}
         {!assistantMode && <button className="secondary-button" onClick={() => setPinChangeOpen(true)}><LockKeyhole /> 내 PIN 변경</button>}
       </section>
-      {!assistantMode && <TeacherNotificationControl />}
+      {!assistantMode && crewId && <div className="assistant-tools"><button className="secondary-button" onClick={() => setInviteOpen(true)}><Users /> 보조교사 초대</button></div>}
+      {inviteOpen && crewId && <AssistantInviteDialog crewId={crewId} onClose={() => setInviteOpen(false)} />}
+      {!assistantMode && !isAndroidApp && <TeacherNotificationControl />}
       {manageOpen && !assistantMode && <section className="management-card">
         <h2>학생 관리</h2>
         <form className="inline-form" onSubmit={addStudent}><label htmlFor="new-student">새 학생 이름</label><div><input id="new-student" disabled={manageBusy} value={newStudent} onChange={(event) => setNewStudent(event.target.value)} /><button disabled={manageBusy}>{manageBusy ? '처리 중…' : '추가'}</button></div></form>

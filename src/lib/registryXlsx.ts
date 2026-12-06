@@ -1,3 +1,4 @@
+import { downloadFile } from './platform'
 import type { AttendanceExportRow } from '../types'
 
 const MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -202,12 +203,7 @@ export function buildRegistryWorkbook(rows: AttendanceExportRow[]): Uint8Array {
 export function downloadRegistryWorkbook(filename: string, rows: AttendanceExportRow[]): void {
   const workbook = buildRegistryWorkbook(rows)
   const blob = new Blob([workbook.buffer as ArrayBuffer], { type: MIME })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  anchor.click()
-  URL.revokeObjectURL(url)
+  downloadFile(filename, blob)
 }
 
 export { HEADERS as registryHeaders }

@@ -1,4 +1,4 @@
-import { createClient, FunctionsHttpError } from '@supabase/supabase-js'
+import { createClient, FunctionsFetchError, FunctionsHttpError } from '@supabase/supabase-js'
 import type {
   AttendanceExportRow,
   AttendanceEventRow,
@@ -27,13 +27,19 @@ export const supabase = createClient(supabaseUrl, supabaseKey, {
 
 export const isDemoMode = new URLSearchParams(window.location.search).get('demo') === '1'
 
+function requestTimeout(milliseconds: number) {
+  return typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(milliseconds) : undefined
+}
+
 async function invoke<T>(action: string, body: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await supabase.functions.invoke('crew-api', { body: { action, ...body } })
+  const { data, error } = await supabase.functions.invoke('crew-api', { body: { action, ...body }, signal: requestTimeout(action.startsWith('admin-roster-') ? 90_000 : 15_000) })
   if (error) {
     if (error instanceof FunctionsHttpError) {
       const responseBody = await error.context.json().catch(() => null)
+      if ([402, 429, 503, 504].includes(error.context.status)) throw new Error('공유 서버에 연결할 수 없습니다. 담당 임원에게 문의하고 잠시 후 다시 시도해주세요.')
       throw new Error(responseBody?.error ?? error.message)
     }
+    if (error instanceof FunctionsFetchError) throw new Error('공유 서버에 연결할 수 없습니다. 인터넷을 확인하고 다시 시도해주세요.')
     throw new Error(error.message)
   }
   if (data?.error) throw new Error(data.error)
@@ -41,8 +47,9 @@ async function invoke<T>(action: string, body: Record<string, unknown> = {}): Pr
 }
 
 export const api = {
-  async loginCards(): Promise<CrewLoginCard[]> {
-    return isDemoMode ? demoCards : invoke<CrewLoginCard[]>('list-login-teachers')
+  async findLoginCards(name: string, role: 'teacher' | 'executive'): Promise<CrewLoginCard[]> {
+    if (isDemoMode) return demoCards.filter((card) => card.role === role && card.teacherName.includes(name))
+    return invoke<CrewLoginCard[]>('find-login-teachers', { name, role })
   },
 
   async teacherLogin(teacherId: string, pin: string): Promise<AuthenticatedProfile> {
@@ -86,8 +93,9 @@ export const api = {
   },
 
   async logout(): Promise<void> {
+    sessionStorage.removeItem('assistant-token')
     localStorage.removeItem('crew-login-at')
-    await supabase.auth.signOut()
+    if (!isDemoMode) await supabase.auth.signOut({ scope: 'local' })
   },
 
   async changePin(currentPin: string, newPin: string): Promise<void> {
@@ -116,9 +124,17 @@ export const api = {
     await invoke('push-unsubscribe', { endpoint })
   },
 
-  async assistantStart(crewId: string, name: string): Promise<AttendanceSnapshot> {
-    if (isDemoMode) return demoSnapshot(name, 'assistant')
-    const snapshot = await invoke<AttendanceSnapshot & { token: string }>('assistant-start', { crewId, name })
+  async assistantInvite(crewId: string): Promise<{ code: string; expiresAt: string }> {
+    if (isDemoMode) return { code: 'EXAMPLE-DEMO', expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() }
+    return invoke('assistant-invite', { crewId })
+  },
+
+  async assistantStart(inviteCode: string, name: string): Promise<AttendanceSnapshot> {
+    if (isDemoMode) {
+      if (inviteCode !== 'EXAMPLE-DEMO') throw new Error('미리보기 초대코드는 EXAMPLE-DEMO입니다.')
+      return demoSnapshot(name, 'assistant')
+    }
+    const snapshot = await invoke<AttendanceSnapshot & { token: string }>('assistant-start', { inviteCode, name })
     sessionStorage.setItem('assistant-token', snapshot.token)
     return snapshot
   },

@@ -31,6 +31,7 @@ function cors(origin: string | null) {
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Content-Type': 'application/json; charset=utf-8',
     'Vary': 'Origin',
+    'Cache-Control': 'no-store',
   }
 }
 
@@ -214,26 +215,31 @@ async function markRecord(options: {
 }
 
 async function assistantFromToken(token: unknown) {
-  if (typeof token !== 'string' || token.length < 40) throw new Error('보조교사 세션이 없습니다.')
+  if (typeof token !== 'string' || !/^v2\.[0-9a-f]{64}$/.test(token)) throw new Error('보조교사 초대코드로 다시 접속해주세요.')
   const hash = await sha256(token)
   const { data, error } = await admin.from('assistant_sessions').select('*').eq('token_hash', hash).eq('active', true).gt('expires_at', new Date().toISOString()).single()
   if (error || !data) throw new Error('보조교사 세션이 만료되었습니다.')
   return data
 }
 
-async function loginCards() {
-  const { data: profiles, error } = await admin.from('profiles').select('id,display_name,role').eq('active', true).order('display_name')
+async function findLoginCards(name: unknown, role: unknown) {
+  if (typeof name !== 'string' || name.trim().length < 2 || name.length > 40 || (role !== 'teacher' && role !== 'executive')) return []
+  const { data: profiles, error } = await admin.from('profiles').select('id,display_name,role')
+    .eq('active', true).eq('role', role).eq('display_name', name.trim()).limit(12)
   if (error) throw error
-  const { data: assignments } = await admin.from('crew_assignments').select('profile_id,crew_id,crews(name)').is('ends_on', null)
-  const { data: credentials } = await admin.from('teacher_credentials').select('profile_id,pin_initialized')
-  const assignmentMap = new Map((assignments ?? []).map((row: any) => [row.profile_id, row]))
-  const setupMap = new Map((credentials ?? []).map((row: any) => [row.profile_id, row.pin_initialized !== false]))
-  return (profiles ?? []).flatMap((profile: any) => {
-    const needsSetup = setupMap.get(profile.id) === false
-    if (profile.role === 'executive') return [{ teacherId: profile.id, teacherName: profile.display_name, crewId: '', crewName: '전체 관리', role: 'executive', needsSetup }]
-    const assignment: any = assignmentMap.get(profile.id)
-    return assignment ? [{ teacherId: profile.id, teacherName: profile.display_name, crewId: assignment.crew_id, crewName: assignment.crews.name, role: 'teacher', needsSetup }] : []
-  })
+  if (!profiles?.length) return []
+  const ids = profiles.map((profile) => profile.id)
+  const { data: credentials, error: credentialError } = await admin.from('teacher_credentials').select('profile_id,pin_initialized').in('profile_id', ids)
+  if (credentialError) throw credentialError
+  const setupMap = new Map((credentials ?? []).map((row) => [row.profile_id, row.pin_initialized !== false]))
+  const cards = await Promise.all(profiles.map(async (profile) => {
+    const common = { teacherId: profile.id, teacherName: profile.display_name, role: profile.role, needsSetup: setupMap.get(profile.id) === false }
+    if (profile.role === 'executive') return { ...common, crewId: '', crewName: '전체 관리' }
+    const assignment = await activeAssignment(profile.id)
+    const crew = firstRelation(assignment?.crews)
+    return crew?.active ? { ...common, crewId: assignment!.crew_id, crewName: crew.name } : null
+  }))
+  return cards.filter((card) => card !== null)
 }
 
 async function teacherLogin(teacherId: unknown, pin: unknown) {
@@ -347,16 +353,43 @@ async function getAttendance(req: Request, body: Json) {
   return buildAttendance(sessionId, { type: profile.role, name: profile.display_name })
 }
 
-async function assistantStart(body: Json) {
+const ASSISTANT_INVITE_MS = 30 * 60_000
+const invalidAssistantInvite = '유효한 초대코드가 필요합니다. 담당교사에게 새 코드를 요청해주세요.'
+
+async function assistantInviteSignature(crewId: string, expires: number, date: string) {
+  if (PIN_PEPPER.length < 32) throw new Error('보조교사 초대 기능 설정이 필요합니다.')
+  return (await hmacHex(PIN_PEPPER, `crew-assistant-invite:v1:${crewId}:${expires}:${date}`)).slice(0, 24)
+}
+
+async function issueAssistantInvite(req: Request, body: Json) {
+  const profile = await currentProfile(req)
   const crewId = String(body.crewId ?? '')
+  await assertCrewAccess(profile, crewId)
+  const { data: crew, error } = await admin.from('crews').select('id').eq('id', crewId).eq('active', true).single()
+  if (error || !crew) throw new Error('사용할 수 없는 크루입니다.')
+  const expires = Date.now() + ASSISTANT_INVITE_MS
+  const signature = await assistantInviteSignature(crew.id, expires, kstThisWeekSunday())
+  return { code: `${crew.id}.${expires}.${signature}`, expiresAt: new Date(expires).toISOString() }
+}
+
+async function assistantStart(body: Json) {
   const name = cleanName(body.name)
   if (name.length < 2) throw new Error('보조교사 이름을 입력해주세요.')
+  const code = typeof body.inviteCode === 'string' ? body.inviteCode.trim().toLowerCase() : ''
+  const parts = /^([0-9a-f-]{36})\.(\d{13})\.([0-9a-f]{24})$/.exec(code)
+  if (!parts) throw new Error(invalidAssistantInvite)
+  const [, crewId, expiry, signature] = parts
+  const expires = Number(expiry)
+  const now = Date.now()
+  if (expires <= now || expires > now + ASSISTANT_INVITE_MS) throw new Error(invalidAssistantInvite)
+  const date = kstThisWeekSunday()
+  const expected = await assistantInviteSignature(crewId, expires, date)
+  if (!constantTimeEqual(signature, expected)) throw new Error(invalidAssistantInvite)
   const { data: crew, error: crewError } = await admin.from('crews').select('id').eq('id', crewId).eq('active', true).single()
   if (crewError || !crew) throw new Error('사용할 수 없는 크루입니다.')
-  const date = kstThisWeekSunday()
   const { data: sessionId, error } = await admin.rpc('ensure_attendance_session', { target_crew: crewId, target_date: date })
   if (error) throw error
-  const token = randomToken()
+  const token = 'v2.' + randomToken()
   const { data: assistant, error: assistantError } = await admin.from('assistant_sessions').insert({
     crew_id: crewId,
     attendance_session_id: sessionId,
@@ -1114,7 +1147,7 @@ async function handleRequest(req: Request) {
     const body = await req.json() as Json
     const action = String(body.action ?? '')
     const handlers: Record<string, () => Promise<unknown>> = {
-      'list-login-teachers': () => loginCards(),
+      'find-login-teachers': () => findLoginCards(body.name, body.role),
       'teacher-login': () => teacherLogin(body.teacherId, body.pin),
       'teacher-first-setup': () => teacherFirstSetup(body.teacherId, body.phoneLast4, body.pin),
       'get-profile': () => getProfile(req),
@@ -1124,6 +1157,7 @@ async function handleRequest(req: Request) {
       'push-unsubscribe': () => unsubscribePush(req, body),
       'get-attendance': () => getAttendance(req, body),
       'mark-attendance': () => markAttendance(req, body),
+      'assistant-invite': () => issueAssistantInvite(req, body),
       'assistant-start': () => assistantStart(body),
       'assistant-correct-name': () => correctAssistantName(body),
       'assistant-mark-attendance': () => assistantMark(body),

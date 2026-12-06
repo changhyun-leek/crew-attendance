@@ -617,3 +617,10 @@ td small { display: block; color: var(--muted); font-size: 10px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+.teacher-lookup { display: flex; flex-wrap: wrap; align-items: stretch; gap: .7rem; margin-bottom: .75rem; }
+.teacher-lookup .teacher-search { flex: 1 1 14rem; margin: 0; }
+.invite-dialog { display: grid; gap: .65rem; }
+.invite-dialog > input { width: 100%; }
+.assistant-tools { margin: 1rem 0; }
+.login-footer a, .pwa-guide-link { color: var(--accent, #7346cf); font-weight: 700; }
