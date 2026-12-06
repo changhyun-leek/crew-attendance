@@ -1,7 +1,7 @@
 param(
     [string]$Output = 'android/out/saebyeokiseul-android.apk',
-    [int]$VersionCode = 1,
-    [string]$VersionName = '1.0.0'
+    [int]$VersionCode = 2,
+    [string]$VersionName = '1.1.0'
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -22,7 +22,8 @@ New-Item -ItemType Directory -Force -Path $classes,(Split-Path -Parent $outputFi
 Write-Output 'Compile Java and resources'
 & "$tools/aapt2.exe" compile --dir "$PSScriptRoot/res" -o $resources
 & "$tools/aapt2.exe" link -I $jar --manifest "$PSScriptRoot/AndroidManifest.xml" --version-code $VersionCode --version-name $VersionName -o $intermediate $resources
-& "$env:JAVA_HOME/bin/javac.exe" --release 8 -encoding UTF-8 -classpath $jar -d $classes "$PSScriptRoot/MainActivity.java"
+$javaSources = (Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.java').FullName
+& "$env:JAVA_HOME/bin/javac.exe" --release 8 -encoding UTF-8 -classpath $jar -d $classes @javaSources
 $classfiles = (Get-ChildItem -LiteralPath $classes -Recurse -Filter '*.class').FullName
 & "$tools/d8.bat" --lib $jar --min-api 26 --output $build @classfiles
 Push-Location $build

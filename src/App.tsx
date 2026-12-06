@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   BarChart3,
@@ -25,13 +25,14 @@ import {
   X,
 } from 'lucide-react'
 import { api, isDemoMode } from './lib/api'
+import { useAppUpdate } from './lib/appUpdate'
 import { toggledAttendanceStatus, updateManyMemberAttendances, updateMemberAttendance } from './lib/attendanceState'
 import { thisWeekSunday } from './lib/date'
 import { buildReportText, downloadText, rowsToCsv } from './lib/export'
 import { PwaInstallControl, PwaUpdateNotice } from './PwaInstall'
 import { ThemeControl } from './Theme'
 import { AttendanceReminderPanel, TeacherNotificationControl } from './PushNotifications'
-import { isAndroidApp } from './lib/platform'
+import { isAndroidApp, notifyAndroidUpdateIdle } from './lib/platform'
 import { AnnualRosterPanel } from './AnnualRosterPanel'
 import { StudentRegistryDialog } from './StudentRegistryDialog'
 import type {
@@ -58,6 +59,7 @@ function App() {
   const [assistantMode, setAssistantMode] = useState(false)
   const [online, setOnline] = useState(navigator.onLine)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
+  const [sessionChecked, setSessionChecked] = useState(false)
 
   useEffect(() => {
     const sync = () => setOnline(navigator.onLine)
@@ -67,7 +69,7 @@ function App() {
       if (!restored) return
       setProfile(restored)
       setScreen(restored.role === 'executive' ? 'dashboard' : 'attendance')
-    }).catch(() => undefined)
+    }).catch(() => undefined).finally(() => setSessionChecked(true))
     return () => {
       window.removeEventListener('online', sync)
       window.removeEventListener('offline', sync)
@@ -82,22 +84,31 @@ function App() {
     setScreen('login')
   }
 
+  const safeToUpdate = screen === 'login' && sessionChecked
+  useEffect(() => {
+    document.documentElement.dataset.appUpdateIdle = String(safeToUpdate)
+    if (safeToUpdate) notifyAndroidUpdateIdle()
+  }, [safeToUpdate])
+  const update = useAppUpdate(safeToUpdate)
+  const updateNotice = <PwaUpdateNotice automatic={safeToUpdate} update={update} />
+
   if (screen === 'login') {
-    return <><PwaInstallControl /><PwaUpdateNotice /><LoginPage onLogin={(nextProfile) => {
+    return <LoginPage updateNotice={updateNotice} onLogin={(nextProfile) => {
       setProfile(nextProfile)
       setScreen(nextProfile.role === 'executive' ? 'dashboard' : 'attendance')
     }} onAssistant={(nextSnapshot) => {
       setAssistantMode(true)
       setSnapshot(nextSnapshot)
       setScreen('attendance')
-    }} /></>
+    }} />
   }
 
   if (screen === 'dashboard' && profile?.role === 'executive') {
-    return <><PwaUpdateNotice /><ExecutiveDashboard profile={profile} onLogout={logout} /><FeedbackButton onClick={() => setFeedbackOpen(true)} />{feedbackOpen && <FeedbackDialog actorName={profile.name} actorRole="executive" page="임원 화면" onClose={() => setFeedbackOpen(false)} />}</>
+    return <><ExecutiveDashboard profile={profile} onLogout={logout} updateNotice={updateNotice} /><FeedbackButton onClick={() => setFeedbackOpen(true)} />{feedbackOpen && <FeedbackDialog actorName={profile.name} actorRole="executive" page="임원 화면" onClose={() => setFeedbackOpen(false)} />}</>
   }
 
-  return <><PwaUpdateNotice /><AttendancePage
+  return <><AttendancePage
+    updateNotice={updateNotice}
     profile={profile}
     initialSnapshot={snapshot}
     assistantMode={assistantMode}
@@ -106,7 +117,8 @@ function App() {
   /><FeedbackButton onClick={() => setFeedbackOpen(true)} />{feedbackOpen && <FeedbackDialog actorName={snapshot?.actor.name ?? profile?.name ?? '보조교사'} actorRole={assistantMode ? 'assistant' : 'teacher'} page="출석체크" onClose={() => setFeedbackOpen(false)} />}</>
 }
 
-function LoginPage({ onLogin, onAssistant }: {
+function LoginPage({ updateNotice, onLogin, onAssistant }: {
+  updateNotice: ReactNode
   onLogin: (profile: AuthenticatedProfile) => void
   onAssistant: (snapshot: AttendanceSnapshot) => void
 }) {
@@ -162,23 +174,27 @@ function LoginPage({ onLogin, onAssistant }: {
   }
 
   return <main className="login-shell">
-    <div className="login-theme-control"><ThemeControl /></div>
+    <div>
+      <header className="login-toolbar">
+        <div className="login-wordmark"><div className="brand-mark small" aria-hidden="true"><span /></div><span>생명샘동천교회</span></div>
+        <div className="login-tools"><PwaInstallControl /><ThemeControl variant="compact" /></div>
+      </header>
+      {updateNotice}
+    </div>
+    <div className="login-content">
     <section className="login-hero">
-      <div className="brand-mark" aria-hidden="true"><span /></div>
-      <p className="eyebrow">생명샘동천교회</p>
       <h1>새벽이슬 청소년부<br />출석관리</h1>
-      <p className="hero-copy">내 역할을 선택하고 출석을 시작하세요.</p>
-      {isDemoMode && <span className="demo-badge">미리보기 · PIN 1234</span>}
+      <p className="hero-copy">내 크루의 주일 출석을 확인하세요.</p>
+      {isDemoMode && <small className="demo-badge">가상 자료 · PIN 1234</small>}
     </section>
 
     <section className="login-panel" aria-labelledby="teacher-title">
       {(entry === 'choose' || entry === 'assistant') ? <>
-        <div className="section-heading"><div><p className="eyebrow">시작하기</p><h2 id="teacher-title">어떤 선생님이신가요?</h2></div><Users aria-hidden="true" /></div>
-        <p className="large-guide">아래에서 해당하는 버튼을 눌러주세요.</p>
+        <div className="section-heading"><h2 id="teacher-title">내 역할로 들어가기</h2></div>
         <div className="role-entry-grid">
-          <button onClick={() => openEntry('teacher')}><span className="role-number">1</span><span><strong>크루교사</strong><small>내 크루 출석체크와 학생 관리</small></span><span className="card-arrow">›</span></button>
-          <button onClick={() => openEntry('executive')}><span className="role-number executive">2</span><span><strong>임원교사</strong><small>전체 출석, 공지와 보고사항 관리</small></span><span className="card-arrow">›</span></button>
-          <button onClick={() => openEntry('assistant')}><span className="role-number assistant">3</span><span><strong>보조교사</strong><small>담당교사의 초대코드로 출석체크</small></span><span className="card-arrow">›</span></button>
+          <button onClick={() => openEntry('teacher')}><Users aria-hidden="true" /><span><strong>크루교사</strong><small>내 크루 출석과 새가족 등록</small></span><span className="card-arrow" aria-hidden="true">›</span></button>
+          <button onClick={() => openEntry('executive')}><ShieldCheck aria-hidden="true" /><span><strong>임원교사</strong><small>전체 출석 조회와 명단 관리</small></span><span className="card-arrow" aria-hidden="true">›</span></button>
+          <button onClick={() => openEntry('assistant')}><UserPlus aria-hidden="true" /><span><strong>보조교사</strong><small>초대코드로 이번 주 출석 입력</small></span><span className="card-arrow" aria-hidden="true">›</span></button>
         </div>
       </> : <>
         <button className="back-link" onClick={goBack}>← 처음 선택으로</button>
@@ -200,7 +216,8 @@ function LoginPage({ onLogin, onAssistant }: {
       </>}
     </section>
 
-    <footer className="login-footer">학생 출석 정보는 승인된 교사와 임원만 관리합니다. <a href={import.meta.env.BASE_URL + 'guide/'}>설치 · 사용법</a></footer>
+    </div>
+    <footer className="login-footer"><a href={import.meta.env.BASE_URL + 'guide/'}>설치 · 사용법</a></footer>
     {selected && (selected.needsSetup ? <FirstPinSetupModal card={selected} onClose={() => setSelected(null)} onSuccess={onLogin} /> : <PinModal card={selected} onClose={() => setSelected(null)} onSuccess={onLogin} />)}
     {assistantOpen && <AssistantModal onClose={() => { setAssistantOpen(false); if (entry === 'assistant') setEntry('choose') }} onSuccess={onAssistant} />}
   </main>
@@ -367,7 +384,8 @@ function AssistantInviteDialog({ crewId, onClose }: { crewId: string; onClose: (
   </section></div>
 }
 
-function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLogout }: {
+function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLogout, updateNotice }: {
+  updateNotice: ReactNode
   profile: AuthenticatedProfile | null
   initialSnapshot: AttendanceSnapshot | null
   assistantMode: boolean
@@ -490,9 +508,12 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
       <ThemeControl variant="compact" />
       <button className="icon-button" onClick={onLogout} aria-label="나가기"><LogOut /></button>
     </header>
-    <section className="attendance-sticky">
-      <label htmlFor="attendance-date">출석 날짜 <small>이번 주 주일로 자동 설정</small></label>
-      <input id="attendance-date" type="date" value={date} disabled={assistantMode} onChange={(event) => setDate(event.target.value)} />
+    {updateNotice}
+    <section className="attendance-sticky" aria-label="출석 날짜와 인원">
+      <div className="attendance-date-control">
+        <label htmlFor="attendance-date">출석 날짜</label>
+        <input id="attendance-date" type="date" value={date} disabled={assistantMode} onChange={(event) => setDate(event.target.value)} />
+      </div>
       <div className="count-grid">
         <div className="count present"><span>출석</span><strong>{counts.present}</strong></div>
         <div className="count absent"><span>결석</span><strong>{counts.absent}</strong></div>
@@ -511,6 +532,8 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
         {data.announcements.map((item) => <article key={item.id}><Megaphone /><div><strong>{item.title}</strong><p>{item.body}</p></div></article>)}
       </section>}
       <section className="attendance-list" aria-label="학생 출석 명단">
+        <div className="attendance-list-heading"><h2>출석 명단</h2><span>{active.length}명</span></div>
+        {!active.length && <p className="empty-result">이 날짜에 출석을 기록할 학생이 없습니다.</p>}
         {active.map((member) => <AttendanceRow key={member.membershipId} member={member} state={saveState[member.membershipId] ?? 'idle'} disabled={!online || bulkBusy || saveState[member.membershipId] === 'saving'} onMark={mark} onDetails={() => setDetailMember(member)} />)}
       </section>
       {!!longAbsent.length && <section className="long-absence-card">
@@ -557,10 +580,10 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
 
 function AttendanceRow({ member, state, disabled, onMark, onDetails }: { member: AttendanceMember; state: SaveState; disabled: boolean; onMark: (member: AttendanceMember, status: AttendanceStatus) => void; onDetails: () => void }) {
   return <article className={`attendance-row ${state === 'error' ? 'save-error' : ''}`}>
-    <div className="student-name"><strong>{member.name}{(member.specialNote || member.absenceReason) && <span className="note-dot" title="작성된 비고 있음">!</span>}</strong><small>{state === 'saving' ? '저장 중…' : state === 'saved' ? '저장됨' : state === 'error' ? '저장 실패' : member.actor ? `${member.actor.name} 체크` : '아직 미체크'}</small><button className="details-button" onClick={onDetails}><MessageSquare />사유·비고</button></div>
+    <div className="student-name"><strong>{member.name}{(member.specialNote || member.absenceReason) && <span className="note-dot" title="작성된 비고 있음" aria-label="비고 있음"><MessageSquare aria-hidden="true" /></span>}</strong><small>{state === 'saving' ? '저장 중…' : state === 'saved' ? '저장됨' : state === 'error' ? '저장 실패' : member.actor ? `${member.actor.name} 체크` : '아직 미체크'}</small><button className="details-button" onClick={onDetails}><MessageSquare />사유·비고</button></div>
     <div className="status-buttons">
-      <button disabled={disabled} className={member.attendanceStatus === 'present' ? 'selected-present' : ''} onClick={() => onMark(member, 'present')}><Check />출석</button>
-      <button disabled={disabled} className={member.attendanceStatus === 'absent' ? 'selected-absent' : ''} onClick={() => onMark(member, 'absent')}><X />결석</button>
+      <button disabled={disabled} aria-pressed={member.attendanceStatus === 'present'} className={member.attendanceStatus === 'present' ? 'selected-present' : ''} onClick={() => onMark(member, 'present')}><Check />출석</button>
+      <button disabled={disabled} aria-pressed={member.attendanceStatus === 'absent'} className={member.attendanceStatus === 'absent' ? 'selected-absent' : ''} onClick={() => onMark(member, 'absent')}><X />결석</button>
     </div>
   </article>
 }
@@ -612,7 +635,7 @@ function StudentDetailsDialog({ member, fields, assistantMode, onClose, onSave }
 }
 
 type AdminTab = 'overview' | 'records' | 'notices' | 'feedback' | 'crews' | 'teachers' | 'students' | 'events' | 'annual'
-function ExecutiveDashboard({ profile, onLogout }: { profile: AuthenticatedProfile; onLogout: () => void }) {
+function ExecutiveDashboard({ profile, onLogout, updateNotice }: { profile: AuthenticatedProfile; onLogout: () => void; updateNotice: ReactNode }) {
   const [tab, setTab] = useState<AdminTab>('overview')
   const [mobileNav, setMobileNav] = useState(false)
   const [filters, setFilters] = useState({ from: thisWeekSunday(), to: thisWeekSunday(), crew: '', student: '', status: '', actor: '', notes: '' })
@@ -684,23 +707,29 @@ function ExecutiveDashboard({ profile, onLogout }: { profile: AuthenticatedProfi
     downloadText(`새벽이슬_출석_${filters.from}_${filters.to}.txt`, text)
   }
 
-  const nav = [
-    ['overview', '전체 현황', LayoutDashboard], ['records', '출석 기록', BarChart3], ['notices', '공지·임시 항목', Megaphone],
-    ['annual', '연간 명단 가져오기', FileSpreadsheet], ['feedback', '오류·개선 의견', MessageSquare], ['crews', '크루 관리', Users], ['teachers', '교사 관리', UserCog], ['students', '학생 관리', UserPlus], ['events', '변경 이력', History],
+  const navGroups = [
+    { title: '출석', items: [['overview', '전체 현황', LayoutDashboard], ['records', '출석 기록', BarChart3], ['events', '변경 이력', History]] },
+    { title: '명단', items: [['annual', '연간 명단 가져오기', FileSpreadsheet], ['crews', '크루 관리', Users], ['teachers', '교사 관리', UserCog], ['students', '학생 관리', UserPlus]] },
+    { title: '소통', items: [['notices', '공지·임시 항목', Megaphone], ['feedback', '오류·개선 의견', MessageSquare]] },
   ] as const
+  const nav = navGroups.flatMap((group) => [...group.items])
 
   return <div className="dashboard-shell">
     <aside className={mobileNav ? 'dashboard-nav open' : 'dashboard-nav'}>
       <div className="dashboard-brand"><div className="brand-mark small"><span /></div><div><strong>새벽이슬</strong><small>출석관리</small></div></div>
-      <nav>{nav.map(([id, label, Icon]) => <button key={id} className={tab === id ? 'active' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => { setTab(id); setMobileNav(false) }}><Icon />{label}</button>)}</nav>
+      <nav aria-label="임원 메뉴">{navGroups.map((group) => <div className="dashboard-nav-group" key={group.title}>
+        <p>{group.title}</p>
+        {group.items.map(([id, label, Icon]) => <button key={id} className={tab === id ? 'active' : ''} aria-current={tab === id ? 'page' : undefined}
+          onClick={() => { setTab(id); setMobileNav(false) }}><Icon aria-hidden="true" />{label}</button>)}
+      </div>)}</nav>
       <div className="nav-user"><span>{profile.name}</span><small>임원 관리자</small><ThemeControl variant="nav" /><button onClick={onLogout}><LogOut />로그아웃</button></div>
     </aside>
     <main className="dashboard-main">
-      <header className="dashboard-header"><button className="mobile-menu" onClick={() => setMobileNav(!mobileNav)} aria-label="메뉴"><Menu /></button><div><p className="eyebrow">임원 전용</p><h1>{nav.find(([id]) => id === tab)?.[1]}</h1></div>{(tab === 'overview' || tab === 'records') && <div className="export-buttons"><button onClick={txt}><Download />TXT</button><button onClick={csv}><Download />CSV</button><button onClick={() => void xlsx()}><Download />출석 XLSX</button></div>}</header>
+      <header className="dashboard-header"><button className="mobile-menu" onClick={() => setMobileNav(!mobileNav)} aria-label="메뉴"><Menu /></button><h1>{nav.find(([id]) => id === tab)?.[1]}</h1>{(tab === 'overview' || tab === 'records') && <div className="export-buttons"><button onClick={txt}><Download />TXT</button><button onClick={csv}><Download />CSV</button><button onClick={() => void xlsx()}><Download />출석 XLSX</button></div>}</header>
+      {updateNotice}
       {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="닫기"><X /></button></div>}
       {(tab === 'overview' || tab === 'records') && <>
-        {tab === 'overview' && <AttendanceReminderPanel date={thisWeekSunday()} />}
-        <section className="filter-bar">
+        <section className="filter-bar" aria-label="출석 조회 조건">
           <label>시작일<input type="date" value={filters.from} onChange={(event) => setFilters({ ...filters, from: event.target.value })} /></label>
           <label>종료일<input type="date" value={filters.to} onChange={(event) => setFilters({ ...filters, to: event.target.value })} /></label>
           <label>크루<input placeholder="전체 크루" value={filters.crew} onChange={(event) => setFilters({ ...filters, crew: event.target.value })} /></label>
@@ -712,6 +741,7 @@ function ExecutiveDashboard({ profile, onLogout }: { profile: AuthenticatedProfi
         {dashboardError && <ErrorBlock message={dashboardError} onRetry={load} />}
         {summary && <section className="summary-grid"><SummaryCard label="운영 크루" value={`${summary.totalCrews}개`} /><SummaryCard label="등록 학생" value={`${summary.totalStudents}명`} /><SummaryCard label="출석" value={`${summary.present}명`} tone="green" /><SummaryCard label="결석" value={`${summary.absent}명`} tone="red" /><SummaryCard label="출석률" value={`${summary.attendanceRate}%`} tone="purple" /></section>}
         <RecordsTable rows={rows} loading={loading} />
+        {tab === 'overview' && <AttendanceReminderPanel date={thisWeekSunday()} />}
       </>}
       {(tab === 'crews' || tab === 'teachers' || tab === 'students') && <AdminManagement tab={tab} onDone={() => { setNotice('저장했습니다.'); void load() }} />}
       {tab === 'annual' && <AnnualRosterPanel />}

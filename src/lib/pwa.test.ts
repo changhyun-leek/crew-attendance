@@ -48,8 +48,8 @@ describe('설치형 웹앱 설정', () => {
   it('설치를 출석의 필수 단계처럼 안내하지 않는다', () => {
     const installUi = projectFile('src/PwaInstall.tsx')
 
-    expect(installUi).toContain('홈 화면 바로가기')
-    expect(installUi).toContain('선택 기능')
-    expect(installUi).toContain('설치 없이도 지금 열린 링크에서 바로 출석할 수 있습니다.')
+    expect(installUi).toContain('앱 다운로드')
+    expect(installUi).toContain('안드로이드 앱 받기')
+    expect(installUi).toContain('웹에서 그대로 출석할 수도 있습니다.')
   })
 })
