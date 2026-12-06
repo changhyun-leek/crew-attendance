@@ -75,6 +75,12 @@ public final class MainActivity extends Activity {
                 if (request.isForMainFrame()) showConnectionError();
             }
         });
+        web.setDownloadListener((url, userAgent, disposition, mime, length) -> {
+            if ((APP_URL + "guide/roster-template.csv").equals(url)) {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
+                catch (ActivityNotFoundException ignored) { toast("예시 양식을 열 브라우저가 없습니다."); }
+            }
+        });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams parameters) {
                 if (fileChooser != null) fileChooser.onReceiveValue(null);

@@ -179,3 +179,57 @@ export interface ReminderSendResult {
   failed: number
   message: string
 }
+export interface StudentRegistry {
+  newcomer: boolean
+  grade: string
+  school: string
+  birthDate: string
+  phone: string
+  guardian: string
+  guardianPhone: string
+}
+
+export interface StudentRegistryRow extends StudentRegistry {
+  name: string
+  crewName: string
+  year: number
+}
+
+export interface AnnualTeacher {
+  name: string
+  role: 'teacher' | 'executive'
+  phoneLast4: string
+}
+
+export interface AnnualCrew {
+  name: string
+  teacherName: string
+  students: string[]
+}
+
+export interface AnnualRosterInput {
+  year: number
+  staff: AnnualTeacher[]
+  crews: AnnualCrew[]
+}
+
+export interface AnnualRosterPreview {
+  year: number
+  revision: string
+  importKey: string
+  staff: Array<{ name: string; role: AnnualTeacher['role']; change: string }>
+  retiringStaff: string[]
+  closingCrews: Array<{ name: string; teacherName: string; year: number }>
+  outgoingStudents: string[]
+  crews: Array<{ name: string; teacherName: string; students: Array<{ name: string; currentCrews: string[] }> }>
+  students: number
+}
+
+export interface AnnualRosterResult {
+  year: number
+  staff: number
+  crews: number
+  students: number
+  archivedCrews: number
+  alreadyApplied: boolean
+}

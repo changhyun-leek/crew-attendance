@@ -2,6 +2,13 @@
 
 생명샘동천교회 새벽이슬 청소년부 내부에서 담당교사, 보조교사, 임원이 함께 사용하는 출석관리 앱입니다.
 
+## 사용하기
+
+- [운영 웹앱](https://changhyun-leek.github.io/crew-attendance/)
+- [안드로이드 설치본과 기기별 화면 안내](https://changhyun-leek.github.io/crew-attendance/guide/)
+- 임원 PC 화면의 **연간 명단 가져오기**에서 텍스트 PDF, XLSX, CSV 명단을 확인하고 승인합니다.
+- 담당교사는 모바일 출석 화면에서 새가족과 선택 교적부 정보를 입력합니다. 임원은 학생 관리에서 등록 교적부 XLSX를 내보낼 수 있습니다.
+
 ## 실행
 
 ```powershell

@@ -58,10 +58,17 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) caches.open(CACHE_NAME).then((cache) => cache.put(SCOPE_URL, response.clone()))
+          if (response.ok) {
+            const pathname = new URL(request.url).pathname
+            const key = pathname === new URL(SCOPE_URL).pathname ? SCOPE_URL : request
+            caches.open(CACHE_NAME).then((cache) => cache.put(key, response.clone()))
+          }
           return response
         })
-        .catch(async () => (await caches.match(request)) || (await caches.match(SCOPE_URL)) || Response.error()),
+        .catch(async () => {
+          const shell = url.pathname === new URL(SCOPE_URL).pathname ? await caches.match(SCOPE_URL) : undefined
+          return (await caches.match(request)) || shell || Response.error()
+        }),
     )
     return
   }

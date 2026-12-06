@@ -1,5 +1,5 @@
 import { downloadFile } from './platform'
-import type { AttendanceExportRow } from '../types'
+import type { AttendanceExportRow, StudentRegistryRow } from '../types'
 
 const MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const HEADERS = ['26년 크루', '25년 크루', '이름', '25년 나이', '생년월일', '핸드폰', '신급', '도로명 주소', '학교명', '부(연락처)', '모(연락처)', '비고']
@@ -187,16 +187,20 @@ export function buildRegistryWorkbook(rows: AttendanceExportRow[]): Uint8Array {
   for (const row of rows) byDate.set(row.attendanceDate, [...(byDate.get(row.attendanceDate) ?? []), row])
   if (!byDate.size) byDate.set('출석내역', [])
   const sheets = [...byDate.entries()]
+  return workbookZip(sheets.map(([date, dateRows], index) => ({ name: safeSheetName(date, index), content: sheetXml(date, dateRows) })))
+}
+
+function workbookZip(sheets: { name: string; content: string }[]): Uint8Array {
   const files: Record<string, string> = {
     '[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, index) => `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>`,
     '_rels/.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>`,
     'docProps/core.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>새벽이슬 청소년부 출석부</dc:title><dc:creator>새벽이슬 출석관리</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString()}</dcterms:created></cp:coreProperties>`,
     'docProps/app.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>새벽이슬 출석관리</Application></Properties>`,
     'xl/styles.xml': stylesXml,
-    'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${sheets.map(([date], index) => `<sheet name="${xml(safeSheetName(date, index))}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`).join('')}</sheets><calcPr calcId="191029"/></workbook>`,
+    'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${sheets.map((sheet, index) => `<sheet name="${xml(sheet.name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`).join('')}</sheets><calcPr calcId="191029"/></workbook>`,
     'xl/_rels/workbook.xml.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, index) => `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
   }
-  sheets.forEach(([date, dateRows], index) => { files[`xl/worksheets/sheet${index + 1}.xml`] = sheetXml(date, dateRows) })
+  sheets.forEach((sheet, index) => { files[`xl/worksheets/sheet${index + 1}.xml`] = sheet.content })
   return makeZip(files)
 }
 
@@ -204,6 +208,25 @@ export function downloadRegistryWorkbook(filename: string, rows: AttendanceExpor
   const workbook = buildRegistryWorkbook(rows)
   const blob = new Blob([workbook.buffer as ArrayBuffer], { type: MIME })
   downloadFile(filename, blob)
+}
+
+export function buildStudentRegistry(rows: StudentRegistryRow[]): Uint8Array {
+  const headings = ['운영 연도', '소속 크루', '이름', '학년', '생년월일', '학생 연락처', '새가족', '학교', '보호자 관계', '보호자 연락처']
+  const all = [headings, ...rows.map((row) => [String(row.year), row.crewName, row.name, row.grade, row.birthDate,
+    row.phone, row.newcomer ? '새가족' : '', row.school, row.guardian, row.guardianPhone])]
+  const sheet = all.map((row, index) => `<row r="${index + 1}" ht="${index ? 22 : 29}" customHeight="1">${row.map((value, column) => cell(index + 1, column, value, index ? 3 : 4)).join('')}</row>`).join('')
+  const cols = [11,20,14,10,15,19,12,22,16,20].map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join('')
+  const content = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:J${all.length}"/>
+  <sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+  <cols>${cols}</cols><sheetData>${sheet}</sheetData><autoFilter ref="A1:J${all.length}"/></worksheet>`
+  return workbookZip([{ name: '등록 교적부', content }])
+}
+
+export function downloadStudentRegistry(rows: StudentRegistryRow[]): void {
+  const workbook = buildStudentRegistry(rows)
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  downloadFile('새벽이슬_등록_교적부_' + date + '.xlsx', new Blob([workbook.buffer as ArrayBuffer], { type: MIME }))
 }
 
 export { HEADERS as registryHeaders }

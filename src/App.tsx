@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Clipboard,
   Download,
+  FileSpreadsheet,
   History,
   LayoutDashboard,
   ListPlus,
@@ -31,6 +32,8 @@ import { PwaInstallControl, PwaUpdateNotice } from './PwaInstall'
 import { ThemeControl } from './Theme'
 import { AttendanceReminderPanel, TeacherNotificationControl } from './PushNotifications'
 import { isAndroidApp } from './lib/platform'
+import { AnnualRosterPanel } from './AnnualRosterPanel'
+import { StudentRegistryDialog } from './StudentRegistryDialog'
 import type {
   AttendanceExportRow,
   AttendanceEventRow,
@@ -379,7 +382,9 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
   const [saveState, setSaveState] = useState<Record<string, SaveState>>({})
   const [longOpen, setLongOpen] = useState(false)
   const [manageOpen, setManageOpen] = useState(false)
-  const [newStudent, setNewStudent] = useState('')
+  const [registerOpen, setRegisterOpen] = useState(false)
+  const [registryMember, setRegistryMember] = useState<AttendanceMember | null>(null)
+  const [registryNotice, setRegistryNotice] = useState('')
   const [nameEditOpen, setNameEditOpen] = useState(false)
   const [assistantName, setAssistantName] = useState(initialSnapshot?.actor.name ?? '')
   const [detailMember, setDetailMember] = useState<AttendanceMember | null>(null)
@@ -457,16 +462,6 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
     } catch { setError('보고 문구를 복사하지 못했습니다. 브라우저의 클립보드 권한을 확인해주세요.') }
   }
 
-  async function addStudent(event: FormEvent) {
-    event.preventDefault()
-    const name = newStudent.trim()
-    if (!name || manageBusy) return
-    setManageBusy(true); setError('')
-    try { await api.addStudent(crewId, name); setNewStudent(''); await load() }
-    catch (reason) { setError(reason instanceof Error ? reason.message : '학생을 추가하지 못했습니다.') }
-    finally { setManageBusy(false) }
-  }
-
   async function changeMembership(member: AttendanceMember, status: 'active' | 'long_absence' | 'left') {
     if (manageBusy || (status === 'left' && !confirm(`${member.name} 학생을 크루 퇴실 처리할까요? 과거 기록은 보존됩니다.`))) return
     setManageBusy(true); setError('')
@@ -507,6 +502,11 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
     {loading && <LoadingBlock label="출석 명단을 불러오는 중" />}
     {error && <ErrorBlock message={error} onRetry={load} />}
     {data && <>
+      {!assistantMode && <div className="teacher-quick-actions">
+        <button className="secondary-button" disabled={!online} onClick={() => { setRegistryNotice(''); setRegisterOpen(true) }}><UserPlus /> 새가족 등록</button>
+        <button className="secondary-button" disabled={!online} onClick={() => setInviteOpen(true)}><Users /> 보조교사 초대</button>
+      </div>}
+      {registryNotice && <p className="registry-success" role="status">{registryNotice}</p>}
       {!!data.announcements.length && <section className="announcement-stack" aria-label="임원 공지">
         {data.announcements.map((item) => <article key={item.id}><Megaphone /><div><strong>{item.title}</strong><p>{item.body}</p></div></article>)}
       </section>}
@@ -523,15 +523,29 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
         {!assistantMode && <button className="secondary-button" onClick={() => setManageOpen(!manageOpen)}><Settings /> 학생 관리</button>}
         {!assistantMode && <button className="secondary-button" onClick={() => setPinChangeOpen(true)}><LockKeyhole /> 내 PIN 변경</button>}
       </section>
-      {!assistantMode && crewId && <div className="assistant-tools"><button className="secondary-button" onClick={() => setInviteOpen(true)}><Users /> 보조교사 초대</button></div>}
       {inviteOpen && crewId && <AssistantInviteDialog crewId={crewId} onClose={() => setInviteOpen(false)} />}
       {!assistantMode && !isAndroidApp && <TeacherNotificationControl />}
       {manageOpen && !assistantMode && <section className="management-card">
         <h2>학생 관리</h2>
-        <form className="inline-form" onSubmit={addStudent}><label htmlFor="new-student">새 학생 이름</label><div><input id="new-student" disabled={manageBusy} value={newStudent} onChange={(event) => setNewStudent(event.target.value)} /><button disabled={manageBusy}>{manageBusy ? '처리 중…' : '추가'}</button></div></form>
-        <div className="manage-list">{active.map((member) => <div key={member.membershipId}><span>{member.name}</span><div><button disabled={manageBusy} onClick={() => changeMembership(member, 'long_absence')}>장기결석</button><button className="text-danger" disabled={manageBusy} onClick={() => changeMembership(member, 'left')}>퇴실</button></div></div>)}</div>
+        <div className="manage-list">{[...active, ...longAbsent].map((member) => <div key={member.membershipId}><span>{member.name}</span><div>
+          <button disabled={manageBusy || !online} onClick={() => setRegistryMember(member)}>교적부</button>
+          {member.membershipStatus !== 'long_absence' && <button disabled={manageBusy} onClick={() => changeMembership(member, 'long_absence')}>장기결석</button>}
+          <button className="text-danger" disabled={manageBusy} onClick={() => changeMembership(member, 'left')}>퇴실</button></div></div>)}</div>
       </section>}
     </>}
+    {(registerOpen || registryMember) && data && !assistantMode && <StudentRegistryDialog
+      crewId={crewId} crewName={data.crewName} student={registryMember ? { membershipId: registryMember.membershipId, name: registryMember.name } : undefined}
+      onClose={() => { setRegisterOpen(false); setRegistryMember(null) }}
+      onSaved={(name) => {
+        setRegistryNotice(name + (registryMember ? ' 학생의 교적부를 수정했습니다.' : ' 학생을 새가족으로 등록했습니다.'))
+        setRegisterOpen(false)
+        setRegistryMember(null)
+        if (!registryMember && isDemoMode) {
+          const id = crypto.randomUUID()
+          setData((current) => current ? { ...current, members: [...current.members, { membershipId: id, studentId: id, name,
+            membershipStatus: 'active', attendanceStatus: 'unchecked', sortOrder: current.members.length }] } : current)
+        } else void load()
+      }} />}
     {nameEditOpen && <div className="modal-backdrop"><form className="small-dialog" onSubmit={correctAssistantName}><button type="button" className="icon-button close-button" onClick={() => setNameEditOpen(false)} aria-label="닫기"><X /></button><h2>보조교사 이름 수정</h2><p>현재 세션의 표시 이름이 바뀌며 이전 이름도 변경 이력에 남습니다.</p><label htmlFor="corrected-name">보조교사 이름</label><input id="corrected-name" disabled={manageBusy} value={assistantName} onChange={(event) => setAssistantName(event.target.value)} /><button className="primary-button" disabled={manageBusy}>{manageBusy ? '수정 중…' : '이름 수정'}</button></form></div>}
     {pinChangeOpen && <PinChangeDialog onClose={() => setPinChangeOpen(false)} />}
     {detailMember && data && <StudentDetailsDialog member={detailMember} fields={data.customFields} assistantMode={assistantMode} onClose={() => setDetailMember(null)} onSave={async (details) => {
@@ -597,7 +611,7 @@ function StudentDetailsDialog({ member, fields, assistantMode, onClose, onSave }
   </form></div>
 }
 
-type AdminTab = 'overview' | 'records' | 'notices' | 'feedback' | 'crews' | 'teachers' | 'students' | 'events'
+type AdminTab = 'overview' | 'records' | 'notices' | 'feedback' | 'crews' | 'teachers' | 'students' | 'events' | 'annual'
 function ExecutiveDashboard({ profile, onLogout }: { profile: AuthenticatedProfile; onLogout: () => void }) {
   const [tab, setTab] = useState<AdminTab>('overview')
   const [mobileNav, setMobileNav] = useState(false)
@@ -672,17 +686,17 @@ function ExecutiveDashboard({ profile, onLogout }: { profile: AuthenticatedProfi
 
   const nav = [
     ['overview', '전체 현황', LayoutDashboard], ['records', '출석 기록', BarChart3], ['notices', '공지·임시 항목', Megaphone],
-    ['feedback', '오류·개선 의견', MessageSquare], ['crews', '크루 관리', Users], ['teachers', '교사 관리', UserCog], ['students', '학생 관리', UserPlus], ['events', '변경 이력', History],
+    ['annual', '연간 명단 가져오기', FileSpreadsheet], ['feedback', '오류·개선 의견', MessageSquare], ['crews', '크루 관리', Users], ['teachers', '교사 관리', UserCog], ['students', '학생 관리', UserPlus], ['events', '변경 이력', History],
   ] as const
 
   return <div className="dashboard-shell">
     <aside className={mobileNav ? 'dashboard-nav open' : 'dashboard-nav'}>
       <div className="dashboard-brand"><div className="brand-mark small"><span /></div><div><strong>새벽이슬</strong><small>출석관리</small></div></div>
-      <nav>{nav.map(([id, label, Icon]) => <button key={id} className={tab === id ? 'active' : ''} onClick={() => { setTab(id); setMobileNav(false) }}><Icon />{label}</button>)}</nav>
+      <nav>{nav.map(([id, label, Icon]) => <button key={id} className={tab === id ? 'active' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => { setTab(id); setMobileNav(false) }}><Icon />{label}</button>)}</nav>
       <div className="nav-user"><span>{profile.name}</span><small>임원 관리자</small><ThemeControl variant="nav" /><button onClick={onLogout}><LogOut />로그아웃</button></div>
     </aside>
     <main className="dashboard-main">
-      <header className="dashboard-header"><button className="mobile-menu" onClick={() => setMobileNav(!mobileNav)} aria-label="메뉴"><Menu /></button><div><p className="eyebrow">임원 전용</p><h1>{nav.find(([id]) => id === tab)?.[1]}</h1></div>{(tab === 'overview' || tab === 'records') && <div className="export-buttons"><button onClick={txt}><Download />TXT</button><button onClick={csv}><Download />CSV</button><button onClick={() => void xlsx()}><Download />교적부 XLSX</button></div>}</header>
+      <header className="dashboard-header"><button className="mobile-menu" onClick={() => setMobileNav(!mobileNav)} aria-label="메뉴"><Menu /></button><div><p className="eyebrow">임원 전용</p><h1>{nav.find(([id]) => id === tab)?.[1]}</h1></div>{(tab === 'overview' || tab === 'records') && <div className="export-buttons"><button onClick={txt}><Download />TXT</button><button onClick={csv}><Download />CSV</button><button onClick={() => void xlsx()}><Download />출석 XLSX</button></div>}</header>
       {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="닫기"><X /></button></div>}
       {(tab === 'overview' || tab === 'records') && <>
         {tab === 'overview' && <AttendanceReminderPanel date={thisWeekSunday()} />}
@@ -700,6 +714,7 @@ function ExecutiveDashboard({ profile, onLogout }: { profile: AuthenticatedProfi
         <RecordsTable rows={rows} loading={loading} />
       </>}
       {(tab === 'crews' || tab === 'teachers' || tab === 'students') && <AdminManagement tab={tab} onDone={() => { setNotice('저장했습니다.'); void load() }} />}
+      {tab === 'annual' && <AnnualRosterPanel />}
       {(tab === 'notices' || tab === 'feedback') && <ExecutiveWorkspace tab={tab} onNotice={setNotice} />}
       {tab === 'events' && <EventHistory rows={eventRows} loading={eventsLoading} error={eventsError} onRetry={loadEvents} />}
     </main>
@@ -742,6 +757,18 @@ function AdminManagement({ tab, onDone }: { tab: 'crews' | 'teachers' | 'student
   const [moveTargets, setMoveTargets] = useState<Record<string, string>>({})
   const [studentSearch, setStudentSearch] = useState('')
   const [error, setError] = useState('')
+  const [registry, setRegistry] = useState<{ crewId: string; crewName: string; student?: { membershipId: string; name: string } } | null>(null)
+
+  async function downloadRegisteredStudents() {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const [{ downloadStudentRegistry }, rows] = await Promise.all([import('./lib/registryXlsx'), api.registryRows()])
+      downloadStudentRegistry(rows)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : '교적부를 내보내지 못했습니다.') }
+    finally { setBusy(false) }
+  }
 
   async function load() {
     setError('')
@@ -767,7 +794,11 @@ function AdminManagement({ tab, onDone }: { tab: 'crews' | 'teachers' | 'student
       ? await run('admin-manage-crew', { operation: 'create', name, year: Number(extra) || new Date().getFullYear() })
       : tab === 'teachers'
         ? await run('admin-create-user', { name, pin, role: extra || 'teacher' })
-        : await run('admin-manage-student', { operation: 'create', name, crewId: extra })
+        : false
+    if (tab === 'students') {
+      const crew = workspace?.crews.find((item) => item.id === extra && item.active)
+      if (crew) setRegistry({ crewId: crew.id, crewName: crew.name })
+    }
     if (succeeded) { setName(''); setPin(''); setExtra('') }
   }
 
@@ -779,23 +810,31 @@ function AdminManagement({ tab, onDone }: { tab: 'crews' | 'teachers' | 'student
   return <section className="management-stack">
     {error && <ErrorBlock message={error} onRetry={load} />}
     <div className="management-page">
+      {tab === 'students' && <div className="registry-admin-toolbar">
+        <button className="secondary-button" onClick={() => void downloadRegisteredStudents()} disabled={busy}><Download /> 등록 교적부 XLSX</button>
+        <small>학생·보호자 연락처가 포함될 수 있습니다.</small>
+      </div>}
       <div className="management-intro"><h2>{tab === 'crews' ? '새 크루 만들기' : tab === 'teachers' ? '교사·임원 등록' : '학생 등록'}</h2><p>이름을 보고 선택할 수 있도록 구성했습니다. 기존 기록은 삭제하지 않습니다.</p></div>
       <form className="admin-form" onSubmit={submit}>
-        <label>{tab === 'crews' ? '크루명' : tab === 'teachers' ? '교사 이름' : '학생 이름'}<input required value={name} onChange={(event) => setName(event.target.value)} /></label>
+        {tab !== 'students' && <label>{tab === 'crews' ? '크루명' : '교사 이름'}<input required maxLength={30} value={name} onChange={(event) => setName(event.target.value)} /></label>}
         {tab === 'teachers' && <label>처음 사용할 4~6자리 PIN<input required inputMode="numeric" pattern="[0-9]{4,6}" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} /></label>}
         <label>{tab === 'crews' ? '운영 연도' : tab === 'teachers' ? '역할' : '소속 크루'}
           {tab === 'teachers' ? <select value={extra || 'teacher'} onChange={(event) => setExtra(event.target.value)}><option value="teacher">담당교사</option><option value="executive">임원교사</option></select> : tab === 'students' ? <select required value={extra} onChange={(event) => setExtra(event.target.value)}><option value="">크루 선택</option>{activeCrews.map((crew) => <option key={crew.id} value={crew.id}>{crew.name}</option>)}</select> : <input inputMode="numeric" value={extra} onChange={(event) => setExtra(event.target.value.replace(/\D/g, '').slice(0, 4))} placeholder={String(new Date().getFullYear())} />}
         </label>
-        <button className="primary-button" disabled={busy}>{busy ? '저장 중…' : '등록'}</button>
+        <button className="primary-button" disabled={busy}>{busy ? '저장 중…' : tab === 'students' ? '학생 등록 열기' : '등록'}</button>
       </form>
       <div className="management-help"><ShieldCheck /><div><strong>기록 보존 원칙</strong><p>장기결석·퇴실·크루 이동·담당교사 교체 후에도 과거 출석은 그대로 남습니다.</p></div></div>
     </div>
 
-    {tab === 'crews' && <div className="management-list"><h2>크루와 담당교사</h2>{workspace.crews.map((crew) => <article key={crew.id} className={!crew.active ? 'inactive' : ''}><div><strong>{crew.name}</strong><small>{crew.operatingYear}년 · {crew.active ? '운영 중' : '운영 종료'}{crew.teacherName ? ` · ${crew.teacherName} 선생님` : ' · 담당교사 미배정'}</small></div>{crew.active && <div className="management-actions"><select aria-label={`${crew.name} 담당교사`} value={crewTeachers[crew.id] ?? ''} onChange={(event) => setCrewTeachers({ ...crewTeachers, [crew.id]: event.target.value })}><option value="">담당교사 선택</option>{teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.name}</option>)}</select><button disabled={busy || !crewTeachers[crew.id]} onClick={() => void run('admin-manage-crew', { operation: 'assign', crewId: crew.id, profileId: crewTeachers[crew.id] })}>배정 저장</button><button className="danger-button" disabled={busy} onClick={() => void run('admin-manage-crew', { operation: 'end', crewId: crew.id }, `${crew.name} 운영을 종료할까요? 과거 기록은 유지됩니다.`)}>운영 종료</button></div>}</article>)}</div>}
+    {tab === 'crews' && <div className="management-list"><h2>크루와 담당교사</h2>{workspace.crews.map((crew) => <article key={crew.id} className={!crew.active ? 'inactive' : ''}><div><strong>{crew.name}</strong><small>{crew.operatingYear}년 · {crew.active ? '운영 중' : '운영 종료'}{crew.teacherName ? ` · ${crew.teacherName} 선생님` : ' · 담당교사 미배정'}</small></div>{crew.active && <div className="management-actions"><select aria-label={`${crew.name} 담당교사`} value={crewTeachers[crew.id] ?? ''} onChange={(event) => setCrewTeachers({ ...crewTeachers, [crew.id]: event.target.value })}><option value="">담당교사 선택</option>{teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.name}</option>)}</select><button disabled={busy || !crewTeachers[crew.id]} onClick={() => void run('admin-manage-crew', { operation: 'assign', crewId: crew.id, profileId: crewTeachers[crew.id] }, crew.teacherId && crew.teacherId !== crewTeachers[crew.id] ? crew.name + ' 담당교사를 교체할까요?' : undefined)}>담당교사 저장</button><button className="danger-button" disabled={busy} onClick={() => void run('admin-manage-crew', { operation: 'end', crewId: crew.id }, `${crew.name} 운영을 종료할까요? 과거 기록은 유지됩니다.`)}>운영 종료</button></div>}</article>)}</div>}
 
     {tab === 'teachers' && <div className="management-list"><h2>등록된 교사</h2>{workspace.users.map((user) => <article key={user.id} className={!user.active ? 'inactive' : ''}><div><strong>{user.name}</strong><small>{user.role === 'executive' ? '임원교사' : '담당교사'} · {user.active ? '사용 중' : '비활성'}</small></div><div className="management-actions"><input aria-label={`${user.name} 새 PIN`} inputMode="numeric" placeholder="새 PIN" value={resetPins[user.id] ?? ''} onChange={(event) => setResetPins({ ...resetPins, [user.id]: event.target.value.replace(/\D/g, '').slice(0, 6) })} /><button disabled={busy || (resetPins[user.id]?.length ?? 0) < 4} onClick={() => void run('admin-reset-pin', { profileId: user.id, pin: resetPins[user.id] }, `${user.name} 선생님의 PIN을 초기화할까요?`)}>PIN 초기화</button><button className={user.active ? 'danger-button' : ''} disabled={busy} onClick={() => void run('admin-manage-user', { operation: 'set-active', profileId: user.id, active: !user.active }, `${user.name} 계정을 ${user.active ? '비활성화' : '다시 활성화'}할까요?`)}>{user.active ? '비활성화' : '활성화'}</button></div></article>)}</div>}
 
-    {tab === 'students' && <div className="management-list"><div className="management-list-header"><h2>학생 상태와 크루 이동</h2><input aria-label="학생 이름 검색" placeholder="학생 이름 검색" value={studentSearch} onChange={(event) => setStudentSearch(event.target.value)} /></div>{visibleMemberships.map((member) => <article key={member.id}><div><strong>{member.studentName}</strong><small>{member.crewName} · {membershipLabel(member.status)}</small></div><div className="management-actions"><select aria-label={`${member.studentName} 상태`} value={member.status} onChange={(event) => void run('admin-manage-student', { operation: 'status', membershipId: member.id, status: event.target.value }, event.target.value === 'left' ? `${member.studentName} 학생을 퇴실 처리할까요?` : undefined)}><option value="active">활동</option><option value="long_absence">장기결석</option><option value="left">퇴실</option></select><select aria-label={`${member.studentName} 이동할 크루`} value={moveTargets[member.id] ?? ''} onChange={(event) => setMoveTargets({ ...moveTargets, [member.id]: event.target.value })}><option value="">이동할 크루</option>{activeCrews.filter((crew) => crew.id !== member.crewId).map((crew) => <option key={crew.id} value={crew.id}>{crew.name}</option>)}</select><button disabled={busy || !moveTargets[member.id]} onClick={() => void run('admin-manage-student', { operation: 'move', membershipId: member.id, targetCrewId: moveTargets[member.id] }, `${member.studentName} 학생을 선택한 크루로 이동할까요?`)}>크루 이동</button></div></article>)}{!visibleMemberships.length && <p className="empty-result">해당 학생이 없습니다.</p>}</div>}
+    {tab === 'students' && <div className="management-list"><div className="management-list-header"><h2>학생 상태와 크루 이동</h2><input aria-label="학생 이름 검색" placeholder="학생 이름 검색" value={studentSearch} onChange={(event) => setStudentSearch(event.target.value)} /></div>{visibleMemberships.map((member) => <article key={member.id}><div><strong>{member.studentName}</strong><small>{member.crewName} · {membershipLabel(member.status)}</small></div><div className="management-actions"><button onClick={() => setRegistry({ crewId: member.crewId, crewName: member.crewName, student: { membershipId: member.id, name: member.studentName } })}>교적부</button><select aria-label={`${member.studentName} 상태`} value={member.status} onChange={(event) => void run('admin-manage-student', { operation: 'status', membershipId: member.id, status: event.target.value }, event.target.value === 'left' ? `${member.studentName} 학생을 퇴실 처리할까요?` : undefined)}><option value="active">활동</option><option value="long_absence">장기결석</option><option value="left">퇴실</option></select><select aria-label={`${member.studentName} 이동할 크루`} value={moveTargets[member.id] ?? ''} onChange={(event) => setMoveTargets({ ...moveTargets, [member.id]: event.target.value })}><option value="">이동할 크루</option>{activeCrews.filter((crew) => crew.id !== member.crewId).map((crew) => <option key={crew.id} value={crew.id}>{crew.name}</option>)}</select><button disabled={busy || !moveTargets[member.id]} onClick={() => void run('admin-manage-student', { operation: 'move', membershipId: member.id, targetCrewId: moveTargets[member.id] }, `${member.studentName} 학생을 선택한 크루로 이동할까요?`)}>크루 이동</button></div></article>)}{!visibleMemberships.length && <p className="empty-result">해당 학생이 없습니다.</p>}</div>}
+    {registry && <StudentRegistryDialog crewId={registry.crewId} crewName={registry.crewName} student={registry.student}
+      newcomer={registry.crewName === '새가족'} onClose={() => setRegistry(null)}
+      onSaved={() => { setRegistry(null); void load(); onDone() }} />}
+
   </section>
 }
 
