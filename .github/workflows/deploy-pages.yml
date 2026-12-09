@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -36,6 +37,18 @@ jobs:
         with:
           name: github-pages-${{ github.run_attempt }}
           path: dist
+      - name: Wait for the Pages artifact to be listed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: github-pages-${{ github.run_attempt }}
+        run: |
+          for attempt in {1..12}; do
+            if gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '.artifacts[].name' | grep -qx "$ARTIFACT"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Artifact $ARTIFACT was not listed after 60s; trying the deployment anyway."
       - id: deployment
         uses: actions/deploy-pages@v4
         with:
