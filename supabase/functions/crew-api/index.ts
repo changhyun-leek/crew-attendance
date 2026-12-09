@@ -242,6 +242,32 @@ async function findLoginCards(name: unknown, role: unknown) {
   return cards.filter((card) => card !== null)
 }
 
+async function listLoginCards(role: unknown) {
+  if (role !== 'teacher' && role !== 'executive') return []
+  const { data: profiles, error } = await admin.from('profiles').select('id,display_name,role')
+    .eq('active', true).eq('role', role).order('display_name')
+  if (error) throw error
+  if (!profiles?.length) return []
+  const ids = profiles.map((profile) => profile.id)
+  const { data: credentials, error: credentialError } = await admin.from('teacher_credentials').select('profile_id,pin_initialized').in('profile_id', ids)
+  if (credentialError) throw credentialError
+  const setupMap = new Map((credentials ?? []).map((row) => [row.profile_id, row.pin_initialized !== false]))
+  const assignmentMap = new Map<string, { crew_id: string; crews: unknown }>()
+  if (role === 'teacher') {
+    const { data: assignments, error: assignmentError } = await admin.from('crew_assignments')
+      .select('crew_id,profile_id,crews!inner(id,name,active)').in('profile_id', ids).is('ends_on', null).eq('crews.active', true)
+    if (assignmentError) throw assignmentError
+    for (const row of assignments ?? []) if (!assignmentMap.has(row.profile_id)) assignmentMap.set(row.profile_id, row)
+  }
+  return profiles.flatMap((profile) => {
+    const common = { teacherId: profile.id, teacherName: profile.display_name, role: profile.role, needsSetup: setupMap.get(profile.id) === false }
+    if (profile.role === 'executive') return [{ ...common, crewId: '', crewName: '전체 관리' }]
+    const assignment = assignmentMap.get(profile.id)
+    const crew = firstRelation(assignment?.crews as { name: string } | { name: string }[] | undefined)
+    return assignment && crew ? [{ ...common, crewId: assignment.crew_id, crewName: crew.name }] : []
+  })
+}
+
 async function teacherLogin(teacherId: unknown, pin: unknown) {
   if (typeof teacherId !== 'string' || !isPin(pin)) throw new Error('교사와 PIN을 확인해주세요.')
   const { data: profile, error: profileError } = await admin.from('profiles').select('*').eq('id', teacherId).eq('active', true).single()
@@ -1374,6 +1400,7 @@ async function handleRequest(req: Request) {
     const action = String(body.action ?? '')
     const handlers: Record<string, () => Promise<unknown>> = {
       'find-login-teachers': () => findLoginCards(body.name, body.role),
+      'list-login-teachers': () => listLoginCards(body.role),
       'teacher-login': () => teacherLogin(body.teacherId, body.pin),
       'teacher-first-setup': () => teacherFirstSetup(body.teacherId, body.phoneLast4, body.pin),
       'get-profile': () => getProfile(req),

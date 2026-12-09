@@ -53,6 +53,11 @@ export const api = {
     return invoke<CrewLoginCard[]>('find-login-teachers', { name, role })
   },
 
+  async listLoginCards(role: 'teacher' | 'executive'): Promise<CrewLoginCard[]> {
+    if (isDemoMode) return demoCards.filter((card) => card.role === role)
+    return invoke<CrewLoginCard[]>('list-login-teachers', { role })
+  },
+
   async teacherLogin(teacherId: string, pin: string): Promise<AuthenticatedProfile> {
     if (isDemoMode) {
       if (pin !== '1234') return Promise.reject(new Error('데모 PIN은 1234입니다.'))

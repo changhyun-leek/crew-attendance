@@ -137,32 +137,38 @@ function LoginPage({ updateNotice, onLogin, onAssistant }: {
   const [error, setError] = useState('')
   const currentSearch = useRef(0)
 
-  async function findTeacher(event: FormEvent) {
-    event.preventDefault()
-    if ((entry !== 'teacher' && entry !== 'executive') || query.trim().length < 2) return
+  async function loadCards(role: 'teacher' | 'executive') {
     const id = ++currentSearch.current
     setLoading(true)
     setError('')
     setCards([])
+    setSearched(false)
     try {
-      const matches = await api.findLoginCards(query.trim(), entry)
+      const list = await api.listLoginCards(role)
       if (id === currentSearch.current) {
-        setCards(matches)
+        setCards(list)
         setSearched(true)
       }
     } catch (reason) {
-      if (id === currentSearch.current) setError(reason instanceof Error ? reason.message : '교사 계정을 찾지 못했습니다.')
+      if (id === currentSearch.current) setError(reason instanceof Error ? reason.message : '교사 명단을 불러오지 못했습니다.')
     } finally {
       if (id === currentSearch.current) setLoading(false)
     }
   }
 
+  useEffect(() => {
+    if (entry === 'teacher' || entry === 'executive') void loadCards(entry)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entry])
+
+  const keyword = query.replace(/\s/g, '')
+  const visibleCards = keyword ? cards.filter((card) => `${card.teacherName}${card.crewName}`.replace(/\s/g, '').includes(keyword)) : cards
+
   function openEntry(next: 'teacher' | 'executive') {
-    setEntry(next)
     setQuery('')
-    setCards([])
-    setSearched(false)
     setError('')
+    if (next === entry) void loadCards(next)
+    else setEntry(next)
   }
 
   function goBack() {
@@ -202,21 +208,18 @@ function LoginPage({ updateNotice, onLogin, onAssistant }: {
         </section>}
       </> : <>
         <button className="back-link" onClick={goBack}>← 처음 선택으로</button>
-        <div className="section-heading"><div><p className="eyebrow">{entry === 'teacher' ? '크루교사' : '임원교사'}</p><h2 id="teacher-title">등록된 이름을 입력해주세요</h2></div>{entry === 'executive' ? <ShieldCheck /> : <Users />}</div>
-        <form className="teacher-lookup" onSubmit={findTeacher}>
-          <label className="teacher-search" htmlFor="teacher-search"><Search /><span>이름 검색</span><input id="teacher-search" value={query} onChange={(event) => { setQuery(event.target.value); setCards([]); setSearched(false); setError('') }} placeholder={isDemoMode ? (entry === 'executive' ? '예: 임원 관리자' : '예: 박지훈') : '등록된 이름 전체'} maxLength={40} autoComplete="name" disabled={loading} required /></label>
-          <button className="primary-button" disabled={loading || query.trim().length < 2}>계정 찾기</button>
-        </form>
+        <div className="section-heading"><div><p className="eyebrow">{entry === 'teacher' ? '크루교사' : '임원교사'}</p><h2 id="teacher-title">선생님 이름을 선택해주세요</h2></div>{entry === 'executive' ? <ShieldCheck /> : <Users />}</div>
+        <label className="teacher-search" htmlFor="teacher-search"><Search /><span>이름 검색</span><input id="teacher-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="이름이나 크루로 찾기" maxLength={40} autoComplete="off" /></label>
         {entry === 'teacher' && <button className="secondary-button" onClick={() => setAssistantOpen(true)}><Users /> 임시교사 로그인</button>}
-        {loading && <LoadingBlock label="교사 계정을 찾는 중" />}
+        {loading && <LoadingBlock label="교사 명단을 불러오는 중" />}
         {error && <ErrorBlock message={error} />}
         <div className="teacher-grid">
-          {cards.map((card) => <button className="teacher-card" key={card.teacherId} onClick={() => setSelected(card)}>
+          {visibleCards.map((card) => <button className="teacher-card" key={card.teacherId} onClick={() => setSelected(card)}>
             <span className="avatar" aria-hidden="true">{card.teacherName.slice(0, 1)}</span>
             <span><strong>{card.teacherName} 선생님 {card.needsSetup && <em className="first-use-badge">처음 사용</em>}</strong><small>{card.crewName}</small></span>
             <span className="card-arrow" aria-hidden="true">›</span>
           </button>)}
-          {searched && !loading && !cards.length && <p className="empty-result">검색 결과가 없습니다. 이름을 다시 확인해주세요.</p>}
+          {searched && !loading && !visibleCards.length && <p className="empty-result">{cards.length ? '검색 결과가 없습니다. 이름을 다시 확인해주세요.' : '등록된 선생님이 없습니다.'}</p>}
         </div>
       </>}
     </section>
