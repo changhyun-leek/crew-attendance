@@ -402,7 +402,7 @@ function AssistantInviteDialog({ crewId, onClose }: { crewId: string; onClose: (
   </section></div>
 }
 
-function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLogout, updateNotice }: {
+export function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLogout, updateNotice }: {
   updateNotice: ReactNode
   profile: AuthenticatedProfile | null
   initialSnapshot: AttendanceSnapshot | null
@@ -428,6 +428,8 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
   const [bulkBusy, setBulkBusy] = useState(false)
   const [manageBusy, setManageBusy] = useState(false)
   const loadSequence = useRef(0)
+  const dateRef = useRef(date)
+  dateRef.current = date
 
   const crewId = initialSnapshot?.crewId ?? profile?.crewId ?? ''
   const load = useCallback(async () => {
@@ -453,47 +455,63 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
     unchecked: active.filter((member) => member.attendanceStatus === 'unchecked').length,
   }), [active])
 
+  // 날짜를 바꾼 직후나 새 명단을 못 불러왔을 때는 이전 날짜 명단이 남아 있다. 그 명단에는 체크하지 못하게 한다.
+  const stale = !!data && data.attendanceDate !== date
+
+  // 저장 표시는 날짜별로 둔다. 다른 날짜에서 늦게 끝난 저장이 지금 명단에 붙지 않는다.
+  const saveKey = (membershipId: string) => `${data?.attendanceDate}:${membershipId}`
+
+  function changeDate(value: string) {
+    // 끝난 저장의 표시는 지우고, 아직 보내는 중인 것만 남겨 다시 돌아왔을 때 겹쳐 누르지 못하게 한다.
+    setSaveState((state) => Object.fromEntries(Object.entries(state).filter(([, value]) => value === 'saving')))
+    setDate(value)
+  }
+
   async function mark(member: AttendanceMember, status: AttendanceStatus) {
-    if (!data || !online || bulkBusy || saveState[member.membershipId] === 'saving') return
+    if (!data || !online || bulkBusy || stale || saveState[saveKey(member.membershipId)] === 'saving') return
+    const key = saveKey(member.membershipId)
     const previous = member.attendanceStatus
     const next = toggledAttendanceStatus(previous, status)
     const sessionId = data.sessionId
     setError('')
     setData((current) => current ? { ...current, members: updateMemberAttendance(current.members, member.membershipId, next, current.actor) } : current)
-    setSaveState((state) => ({ ...state, [member.membershipId]: 'saving' }))
+    setSaveState((state) => ({ ...state, [key]: 'saving' }))
     try {
       await api.mark(sessionId, member.membershipId, next, assistantMode)
-      setSaveState((state) => ({ ...state, [member.membershipId]: 'saved' }))
+      setSaveState((state) => ({ ...state, [key]: 'saved' }))
     } catch (reason) {
-      setData((current) => current ? { ...current, members: updateMemberAttendance(current.members, member.membershipId, previous, member.actor) } : current)
-      setSaveState((state) => ({ ...state, [member.membershipId]: 'error' }))
+      // 그사이 날짜를 바꿨으면 지금 명단은 다른 날의 것이므로 되돌리지 않는다.
+      setData((current) => current?.sessionId === sessionId ? { ...current, members: updateMemberAttendance(current.members, member.membershipId, previous, member.actor) } : current)
+      setSaveState((state) => ({ ...state, [key]: 'error' }))
       setError(reason instanceof Error ? `${member.name}: ${reason.message}` : `${member.name} 학생의 출석을 저장하지 못했습니다.`)
     }
   }
 
   async function markUncheckedAbsent() {
-    if (!data || !online || bulkBusy || !confirm(`미체크 ${counts.unchecked}명을 모두 결석 처리할까요?`)) return
+    if (!data || !online || bulkBusy || stale || !confirm(`미체크 ${counts.unchecked}명을 모두 결석 처리할까요?`)) return
     const targets = active.filter((item) => item.attendanceStatus === 'unchecked')
     if (!targets.length) return
     const targetIds = targets.map((member) => member.membershipId)
     const sessionId = data.sessionId
     setBulkBusy(true); setError('')
     setData((current) => current ? { ...current, members: updateManyMemberAttendances(current.members, targetIds, 'absent', current.actor) } : current)
-    setSaveState((state) => ({ ...state, ...Object.fromEntries(targetIds.map((id) => [id, 'saving' as const])) }))
-    const results = await Promise.allSettled(targets.map((member) => api.mark(sessionId, member.membershipId, 'absent', assistantMode)))
-    const failed = results.flatMap((result, index) => result.status === 'rejected' ? [targets[index].membershipId] : [])
-    setSaveState((state) => ({ ...state, ...Object.fromEntries(results.map((result, index) => [targets[index].membershipId, result.status === 'fulfilled' ? 'saved' : 'error'])) }))
+    setSaveState((state) => ({ ...state, ...Object.fromEntries(targetIds.map((id) => [saveKey(id), 'saving' as const])) }))
+    const failed = await api.markMany(sessionId, targetIds, 'absent', assistantMode)
+    setSaveState((state) => ({ ...state, ...Object.fromEntries(targetIds.map((id) => [saveKey(id), failed.includes(id) ? 'error' as const : 'saved' as const])) }))
     setBulkBusy(false)
     if (failed.length) {
-      setError(`${failed.length}명의 출석을 저장하지 못해 서버 상태를 다시 불러왔습니다.`)
-      await load()
+      // 저장하지 못한 학생만 미체크로 되돌린다. 임시교사는 명단을 다시 불러올 수 없어 화면에서 직접 되돌려야 한다.
+      setData((current) => current?.sessionId === sessionId ? { ...current, members: updateManyMemberAttendances(current.members, failed, 'unchecked') } : current)
+      // load가 오류 문구를 지우므로 다시 불러온 뒤에 알린다. 그사이 날짜를 바꿨으면 그 날짜의 조회를 건드리지 않는다.
+      if (dateRef.current === data.attendanceDate) await load()
+      setError(`${data.attendanceDate} 출석 ${targets.length}명 중 ${failed.length}명을 저장하지 못했습니다. 명단을 확인하고 다시 시도해주세요.`)
     }
   }
 
   async function copyReport() {
     if (!data) return
     try {
-      await navigator.clipboard.writeText(buildReportText(date, data.crewName, data.members))
+      await navigator.clipboard.writeText(buildReportText(data.attendanceDate, data.crewName, data.members))
       alert('보고 문구를 복사했습니다.')
     } catch { setError('보고 문구를 복사하지 못했습니다. 브라우저의 클립보드 권한을 확인해주세요.') }
   }
@@ -530,7 +548,7 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
     <section className="attendance-sticky" aria-label="출석 날짜와 인원">
       <div className="attendance-date-control">
         <label htmlFor="attendance-date">출석 날짜</label>
-        <input id="attendance-date" type="date" value={date} disabled={assistantMode} onChange={(event) => setDate(event.target.value)} />
+        <input id="attendance-date" type="date" value={date} disabled={assistantMode} onChange={(event) => changeDate(event.target.value)} />
       </div>
       <div className="count-grid">
         <div className="count present"><span>출석</span><strong>{counts.present}</strong></div>
@@ -552,14 +570,14 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
       <section className="attendance-list" aria-label="학생 출석 명단">
         <div className="attendance-list-heading"><h2>출석 명단</h2><span>{active.length}명</span></div>
         {!active.length && <p className="empty-result">이 날짜에 출석을 기록할 학생이 없습니다.</p>}
-        {active.map((member) => <AttendanceRow key={member.membershipId} member={member} state={saveState[member.membershipId] ?? 'idle'} disabled={!online || bulkBusy || saveState[member.membershipId] === 'saving'} onMark={mark} onDetails={() => setDetailMember(member)} />)}
+        {active.map((member) => <AttendanceRow key={member.membershipId} member={member} state={saveState[saveKey(member.membershipId)] ?? 'idle'} disabled={!online || bulkBusy || stale || saveState[saveKey(member.membershipId)] === 'saving'} onMark={mark} onDetails={() => setDetailMember(member)} />)}
       </section>
       {!!longAbsent.length && <section className="long-absence-card">
         <button className="collapse-button" onClick={() => setLongOpen(!longOpen)} aria-expanded={longOpen}><span>장기결석 {longAbsent.length}명</span><ChevronDown className={longOpen ? 'rotate' : ''} /></button>
         {longOpen && <div>{longAbsent.map((member) => <div className="long-row" key={member.membershipId}><span>{member.name}</span>{!assistantMode && <button disabled={manageBusy} onClick={() => changeMembership(member, 'active')}>복귀</button>}</div>)}</div>}
       </section>}
       <section className="attendance-actions">
-        {!!counts.unchecked && <button className="outline-danger" disabled={!online || bulkBusy} onClick={markUncheckedAbsent}>{bulkBusy ? '일괄 저장 중…' : `미체크 ${counts.unchecked}명 모두 결석 처리`}</button>}
+        {!!counts.unchecked && <button className="outline-danger" disabled={!online || bulkBusy || stale} onClick={markUncheckedAbsent}>{bulkBusy ? '일괄 저장 중…' : `미체크 ${counts.unchecked}명 모두 결석 처리`}</button>}
         <button className="primary-button" onClick={copyReport}><Clipboard /> 보고 문구 복사</button>
         {!assistantMode && <button className="secondary-button" onClick={() => setManageOpen(!manageOpen)}><Settings /> 학생 관리</button>}
         {!assistantMode && <button className="secondary-button" onClick={() => setPinChangeOpen(true)}><LockKeyhole /> 내 PIN 변경</button>}
@@ -591,7 +609,7 @@ function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLog
     {pinChangeOpen && <PinChangeDialog onClose={() => setPinChangeOpen(false)} />}
     {detailMember && data && <StudentDetailsDialog member={detailMember} fields={data.customFields} assistantMode={assistantMode} onClose={() => setDetailMember(null)} onSave={async (details) => {
       const updated = await api.updateAttendanceDetails(data.sessionId, detailMember.membershipId, details, assistantMode)
-      setData(updated); setDetailMember(null)
+      setData((current) => current?.sessionId === updated.sessionId ? updated : current); setDetailMember(null)
     }} />}
   </main>
 }

@@ -214,6 +214,44 @@ async function markRecord(options: {
   })
 }
 
+// 여러 학생을 한 번에 저장한다. 저장된 학생만 saved로 돌려주고, 화면은 나머지를 실패로 다룬다.
+async function markRecords(options: Omit<Parameters<typeof markRecord>[0], 'membershipId'> & { membershipIds: string[] }) {
+  const { data: records, error: recordError } = await admin.from('attendance_records').select('id,status,membership_id').eq('session_id', options.sessionId).in('membership_id', options.membershipIds)
+  if (recordError) throw recordError
+  if (!records?.length) return { saved: [] }
+  const now = new Date().toISOString()
+  const { data: updated, error } = await admin.from('attendance_records').update({
+    status: options.status,
+    actor_type: options.actorType,
+    actor_profile_id: options.actorProfileId ?? null,
+    assistant_session_id: options.assistantSessionId ?? null,
+    marked_at: options.status === 'unchecked' ? null : now,
+    updated_at: now,
+  }).in('id', records.map((record: any) => record.id)).select('id,membership_id')
+  if (error) throw error
+  const oldStatus = new Map(records.map((record: any) => [record.id, record.status]))
+  const { error: eventError } = await admin.from('attendance_events').insert((updated ?? []).map((record: any) => ({
+    session_id: options.sessionId,
+    record_id: record.id,
+    membership_id: record.membership_id,
+    event_type: options.status === 'unchecked' ? 'unmark' : 'mark',
+    old_status: oldStatus.get(record.id),
+    new_status: options.status,
+    actor_type: options.actorType,
+    actor_profile_id: options.actorProfileId ?? null,
+    assistant_session_id: options.assistantSessionId ?? null,
+    actor_name_snapshot: options.actorName,
+  })))
+  // 출석은 이미 저장됐으므로 이력 실패를 저장 실패로 알리지 않는다.
+  if (eventError) console.error('crew-api bulk attendance event error', eventError.code)
+  return { saved: (updated ?? []).map((record: any) => record.membership_id) }
+}
+
+function bulkMembershipIds(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.length || value.length > 100 || !value.every((id) => typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id))) throw new Error('출석 대상이 올바르지 않습니다.')
+  return [...new Set(value as string[])]
+}
+
 async function assistantFromToken(token: unknown) {
   if (typeof token !== 'string' || !/^v2\.[0-9a-f]{64}$/.test(token)) throw new Error('보조교사 초대코드로 다시 접속해주세요.')
   const hash = await sha256(token)
@@ -472,6 +510,27 @@ async function assistantMark(body: Json) {
   if (assistant.attendance_session_id !== body.sessionId) throw new Error('다른 출석일은 변경할 수 없습니다.')
   await markRecord({ sessionId: assistant.attendance_session_id, membershipId: String(body.membershipId), status: status as any, actorType: 'assistant', actorName: assistant.display_name, assistantSessionId: assistant.id })
   return { ok: true }
+}
+
+async function markAttendanceBulk(req: Request, body: Json) {
+  const status = String(body.status)
+  if (!['unchecked', 'present', 'absent'].includes(status)) throw new Error('출석 상태가 올바르지 않습니다.')
+  const membershipIds = bulkMembershipIds(body.membershipIds)
+  const profile = await currentProfile(req)
+  const sessionId = String(body.sessionId ?? '')
+  const { data: session, error } = await admin.from('attendance_sessions').select('crew_id').eq('id', sessionId).single()
+  if (error) throw error
+  await assertCrewAccess(profile, session.crew_id)
+  return markRecords({ sessionId, membershipIds, status: status as any, actorType: profile.role, actorName: profile.display_name, actorProfileId: profile.id })
+}
+
+async function assistantMarkBulk(body: Json) {
+  const status = String(body.status)
+  if (!['unchecked', 'present', 'absent'].includes(status)) throw new Error('출석 상태가 올바르지 않습니다.')
+  const membershipIds = bulkMembershipIds(body.membershipIds)
+  const assistant = await assistantFromToken(body.token)
+  if (assistant.attendance_session_id !== body.sessionId) throw new Error('다른 출석일은 변경할 수 없습니다.')
+  return markRecords({ sessionId: assistant.attendance_session_id, membershipIds, status: status as any, actorType: 'assistant', actorName: assistant.display_name, assistantSessionId: assistant.id })
 }
 
 async function updateAttendanceDetails(req: Request, body: Json, assistantMode = false) {
@@ -1410,10 +1469,12 @@ async function handleRequest(req: Request) {
       'push-unsubscribe': () => unsubscribePush(req, body),
       'get-attendance': () => getAttendance(req, body),
       'mark-attendance': () => markAttendance(req, body),
+      'mark-attendance-bulk': () => markAttendanceBulk(req, body),
       'assistant-invite': () => issueAssistantInvite(req, body),
       'assistant-start': () => assistantStart(body),
       'assistant-correct-name': () => correctAssistantName(body),
       'assistant-mark-attendance': () => assistantMark(body),
+      'assistant-mark-attendance-bulk': () => assistantMarkBulk(body),
       'update-attendance-details': () => updateAttendanceDetails(req, body),
       'assistant-update-attendance-details': () => updateAttendanceDetails(req, body, true),
       'add-student': () => addStudent(req, body),

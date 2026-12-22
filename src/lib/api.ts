@@ -28,6 +28,8 @@ export const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: { persistSession: !isDemoMode, autoRefreshToken: !isDemoMode, detectSessionInUrl: !isDemoMode },
 })
 
+const UNSUPPORTED_ACTION = '지원하지 않는 요청입니다.'
+
 function requestTimeout(milliseconds: number) {
   return typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(milliseconds) : undefined
 }
@@ -165,6 +167,27 @@ export const api = {
       status,
       token: assistant ? sessionStorage.getItem('assistant-token') : undefined,
     })
+  },
+
+  // 저장하지 못한 학생의 membershipId를 돌려준다.
+  async markMany(sessionId: string, membershipIds: string[], status: AttendanceStatus, assistant = false): Promise<string[]> {
+    if (isDemoMode) return []
+    const failed: string[] = []
+    for (let index = 0; index < membershipIds.length; index += 100) {
+      const part = membershipIds.slice(index, index + 100)
+      try {
+        const { saved } = await invoke<{ saved: string[] }>(assistant ? 'assistant-mark-attendance-bulk' : 'mark-attendance-bulk', {
+          sessionId, membershipIds: part, status, token: assistant ? sessionStorage.getItem('assistant-token') : undefined,
+        })
+        failed.push(...part.filter((id) => !saved.includes(id)))
+      } catch (reason) {
+        // 일괄 저장을 모르는 이전 서버에는 한 명씩 보낸다.
+        if (!(reason instanceof Error && reason.message === UNSUPPORTED_ACTION)) { failed.push(...part); continue }
+        const results = await Promise.allSettled(part.map((id) => api.mark(sessionId, id, status, assistant)))
+        failed.push(...part.filter((_id, position) => results[position].status === 'rejected'))
+      }
+    }
+    return failed
   },
 
   async updateAttendanceDetails(sessionId: string, membershipId: string, details: { absenceReason: string; contactStatus: ContactStatus; specialNote?: string; customResponses: Record<string, string> }, assistant = false): Promise<AttendanceSnapshot> {
