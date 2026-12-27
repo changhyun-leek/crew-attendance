@@ -1,4 +1,4 @@
-import type { AttendanceEventRow, AttendanceExportRow, AttendanceSnapshot, AuthenticatedProfile, CrewLoginCard, DashboardSummary } from '../types'
+import type { AttendanceEventRow, AttendanceExportRow, AttendanceSnapshot, AuthenticatedProfile, CrewLoginCard, DashboardSummary, RosterState } from '../types'
 import { thisWeekSunday } from './date'
 
 export const demoCards: CrewLoginCard[] = [
@@ -97,3 +97,14 @@ export const demoEvents: AttendanceEventRow[] = demoRows.slice(0, 6).map((row, i
   actorName: row.actorName,
   createdAt: row.updatedAt,
 }))
+
+export function demoRosterState(): RosterState {
+  return {
+    revision: 'demo',
+    staff: [{ id: 'executive-1', name: '임원 관리자', role: 'executive', active: true }, ...demoCards.filter((card) => card.role === 'teacher')
+      .map((card) => ({ id: card.teacherId, name: card.teacherName, role: 'teacher' as const, active: true }))],
+    crews: demoCards.filter((card) => card.crewId).map((card) => ({ id: card.crewId, name: card.crewName, year: new Date().getFullYear(), active: true })),
+    assignments: demoCards.filter((card) => card.crewId).map((card) => ({ crewId: card.crewId, profileId: card.teacherId, primary: true })),
+    students: demoNames.map((name, index) => ({ id: `membership-${index}`, studentId: `student-${index}`, crewId: 'crew-1', name, status: 'active' })),
+  }
+}

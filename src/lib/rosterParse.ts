@@ -1,8 +1,9 @@
 import type { AnnualCrew, AnnualTeacher } from '../types'
+import { hasSections, parseSections } from './rosterSections'
 
 type Rows = string[][]
 type InputTables = { fileName: string; tables: Rows[] }
-type Header = { name: number; crew: number; currentCrew: boolean; teacher: number; role: number; group: number; phone: number; lastFour: boolean }
+type Header = { name: number; crew: number; currentCrew: boolean; teacher: number; assistant: number; previous: number; role: number; group: number; phone: number; lastFour: boolean }
 export const textValue = (value: unknown) => value == null ? '' : String(value).normalize('NFC').trim().replace(/\s+/g, ' ')
 const key = (value: string) => value.replace(/\s+/g, '').toLocaleLowerCase('ko-KR')
 const personName = (value: string) => /^[\p{L}][\p{L}\p{N} .·()-]{0,29}$/u.test(value)
@@ -18,11 +19,13 @@ export function rosterHeader(row: string[]): Header | null {
   numberedCrews.sort((a, b) => b.year - a.year)
   const crew = find(['크루','크루명','소속크루'])
   const teacher = find(['담당교사','담당교사이름','담당선생님'])
+  const assistant = find(['보조교사','함께하는교사'])
+  const previous = find(['기존크루','지난크루'])
   const group = find(['구분','대상'])
   const role = headings.findIndex((label) => ['직책','역할','교사구분','교사'].includes(label) || /^\d{2,4}년교사$/.test(label))
   const phone = find(['휴대전화끝4자리','휴대폰끝4자리','전화끝4자리','휴대전화','핸드폰','휴대폰','연락처'])
   if (crew < 0 && !numberedCrews.length && role < 0 && group < 0) return null
-  return { name, crew: crew >= 0 ? crew : numberedCrews[0]?.index ?? -1, currentCrew: crew < 0 && numberedCrews.length > 0, teacher, role, group, phone, lastFour: headings[phone]?.endsWith('끝4자리') || false }
+  return { name, crew: crew >= 0 ? crew : numberedCrews[0]?.index ?? -1, currentCrew: crew < 0 && numberedCrews.length > 0, teacher, assistant, previous, role, group, phone, lastFour: headings[phone]?.endsWith('끝4자리') || false }
 }
 
 export function csvRows(source: string): Rows {
@@ -50,10 +53,19 @@ export function csvRows(source: string): Rows {
   return rows
 }
 
-export function parseRoster(files: InputTables[]) {
+export function parseRoster(input: InputTables[]) {
+  const sectional = input.map((file) => ({ ...file, tables: file.tables.filter(hasSections) })).filter((file) => file.tables.length)
+  // 편성표가 있는 파일의 나머지 시트(학년별 목록, 진급자 등)는 읽지 않는다.
+  const files = input.filter((file) => !file.tables.some(hasSections))
+  const sections = sectional.length ? parseSections(sectional.flatMap((file) => file.tables)) : null
   const staff = new Map<string, AnnualTeacher>()
   const crews = new Map<string, AnnualCrew>()
-  const issues: string[] = []
+  const issues: string[] = [...(sections?.issues ?? [])]
+  const notes = [...(sections?.notes ?? [])]
+  for (const file of sectional) {
+    const skipped = input.find((item) => item.fileName === file.fileName)!.tables.length - file.tables.length
+    if (skipped) notes.push(`${file.fileName}에서 크루 편성표가 아닌 시트 ${skipped}개는 읽지 않았습니다.`)
+  }
   const teachingRows = new Set<string>()
   const builtIn = (name: string) => key(name) === '새가족'
 
@@ -79,7 +91,7 @@ export function parseRoster(files: InputTables[]) {
         const foundHeader = rosterHeader(row)
         if (foundHeader) { header = foundHeader; recognized = true; continue }
         if (!header) continue
-        const { name: nameIndex, crew: crewIndex, teacher, role, group, phone, currentCrew: legacy } = header
+        const { name: nameIndex, crew: crewIndex, teacher, assistant, previous, role, group, phone, currentCrew: legacy } = header
         const name = row[nameIndex] ?? ''
         const kind = key(row[group] ?? '')
         const crewName = row[crewIndex] || (legacy ? currentCrew : '')
@@ -109,6 +121,8 @@ export function parseRoster(files: InputTables[]) {
         const chosen = row[teacher] ?? ''
         const crew = old ?? { name: crewName, teacherName: '', students: [] }
         crews.set(crewKey, crew)
+        const helpers = (row[assistant] ?? '').split(/[,+]/).map((value) => value.trim()).filter(Boolean)
+        if (helpers.length) crew.assistants = [...new Set([...(crew.assistants ?? []), ...helpers])]
         if (chosen) {
           if (crew.teacherName && crew.teacherName !== chosen) issues.push(location + ' 담당교사 표기가 서로 다릅니다.')
           crew.teacherName = chosen
@@ -118,13 +132,17 @@ export function parseRoster(files: InputTables[]) {
           addStaff(name, 'teacher', last4, false, location)
         } else if (kind !== '크루') {
           if (crew.students.includes(name)) issues.push(location + ' 같은 크루에 학생 이름이 중복됩니다.')
-          else crew.students.push(name)
+          else {
+            crew.students.push(name)
+            if (row[previous]) crew.from = { ...crew.from, [name]: row[previous] }
+          }
         }
       }
     }
     if (!recognized) issues.push(file.fileName + '에서 학생 또는 교사 표 머리글을 찾지 못했습니다.')
   }
-  return { staff: [...staff.values()], crews: [...crews.values()], issues }
+  if (sections && crews.size) issues.push('크루 편성표와 다른 양식의 학생 명단을 함께 올렸습니다. 학생 명단은 한 가지만 선택해주세요.')
+  return { staff: [...staff.values()], crews: sections?.crews ?? [...crews.values()], issues, notes, year: sections?.year, staffListed: teachingRows.size > 0 }
 }
 
 type PdfText = { str: string; transform: number[]; width: number; height: number }

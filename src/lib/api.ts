@@ -1,6 +1,6 @@
 import { createClient, FunctionsFetchError, FunctionsHttpError } from '@supabase/supabase-js'
 import type {
-  AnnualRosterInput, AnnualRosterPreview, AnnualRosterResult, StudentRegistry, StudentRegistryRow,
+  RosterHistoryItem, RosterInput, RosterPreview, RosterState, StudentRegistry, StudentRegistryRow,
   AttendanceExportRow,
   AttendanceEventRow,
   AttendanceSnapshot,
@@ -18,7 +18,8 @@ import type {
   PushConfig,
   ReminderSendResult,
 } from '../types'
-import { demoCards, demoEvents, demoExecutive, demoRows, demoSnapshot, demoSummary } from './mock'
+import { planRoster } from '../../supabase/functions/crew-api/rosterPlan'
+import { demoCards, demoEvents, demoExecutive, demoRosterState, demoRows, demoSnapshot, demoSummary } from './mock'
 
 export const isDemoMode = new URLSearchParams(window.location.search).get('demo') === '1'
 
@@ -201,21 +202,25 @@ export const api = {
     return invoke('admin-registry-export')
   },
 
-  async annualRosterPreview(input: AnnualRosterInput): Promise<AnnualRosterPreview> {
-    if (isDemoMode) return { year: input.year, revision: 'demo', importKey: 'demo',
-      staff: input.staff.map((teacher, index) => ({ name: teacher.name, role: teacher.role, change: index ? '신규' : '유지' })),
-      retiringStaff: ['예시 이임교사'], closingCrews: [{ name: '작년 햇살 크루', teacherName: '예시 이임교사', year: input.year - 1 }],
-      outgoingStudents: ['작년 예시 학생'],
-      crews: input.crews.map((crew) => ({ ...crew, students: crew.students.map((name) => ({ name, currentCrews: [] })) })),
-      students: input.crews.reduce((count, crew) => count + crew.students.length, 0),
-    }
+  async rosterState(): Promise<RosterState> {
+    return isDemoMode ? demoRosterState() : invoke('admin-roster-state')
+  },
+
+  async rosterPreview(input: RosterInput): Promise<RosterPreview> {
+    if (isDemoMode) return { revision: 'demo', changes: planRoster(input, demoRosterState(), 'executive-1', () => crypto.randomUUID()).changes }
     return invoke('admin-roster-preview', { ...input })
   },
 
-  async annualRosterApply(input: AnnualRosterInput, preview: AnnualRosterPreview): Promise<AnnualRosterResult> {
-    if (isDemoMode) return { year: input.year, staff: preview.staff.length, crews: preview.crews.length,
-      students: preview.students, archivedCrews: preview.closingCrews.length, alreadyApplied: false }
-    return invoke('admin-roster-apply', { ...input, revision: preview.revision, importKey: preview.importKey })
+  async rosterApply(input: RosterInput, revision: string): Promise<void> {
+    if (!isDemoMode) await invoke('admin-roster-apply', { ...input, revision })
+  },
+
+  async rosterHistory(): Promise<RosterHistoryItem[]> {
+    return isDemoMode ? [] : invoke('admin-roster-history')
+  },
+
+  async rosterUndo(changeId: string): Promise<void> {
+    if (!isDemoMode) await invoke('admin-roster-undo', { changeId })
   },
 
   async setMembershipStatus(membershipId: string, status: MembershipStatus): Promise<void> {

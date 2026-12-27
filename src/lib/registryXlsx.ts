@@ -1,5 +1,5 @@
 import { downloadFile } from './platform'
-import type { AttendanceExportRow, StudentRegistryRow } from '../types'
+import type { AttendanceExportRow, RosterState, StudentRegistryRow } from '../types'
 
 const MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const HEADERS = ['26년 크루', '25년 크루', '이름', '25년 나이', '생년월일', '핸드폰', '신급', '도로명 주소', '학교명', '부(연락처)', '모(연락처)', '비고']
@@ -227,6 +227,34 @@ export function downloadStudentRegistry(rows: StudentRegistryRow[]): void {
   const workbook = buildStudentRegistry(rows)
   const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
   downloadFile('새벽이슬_등록_교적부_' + date + '.xlsx', new Blob([workbook.buffer as ArrayBuffer], { type: MIME }))
+}
+
+// 내려받아 고친 뒤 '명단 교체'에 그대로 다시 올리는 파일
+export function buildRosterWorkbook(state: RosterState): Uint8Array {
+  const people = new Map(state.staff.map((person) => [person.id, person.name]))
+  const sheet = (rows: string[][], widths: number[]) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+  <cols>${widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join('')}</cols>
+  <sheetData>${rows.map((row, index) => `<row r="${index + 1}" ht="22" customHeight="1">${row.map((value, column) => cell(index + 1, column, value, index ? 3 : 4)).join('')}</row>`).join('')}</sheetData></worksheet>`
+  const staff = state.staff.filter((person) => person.active).sort((a, b) => a.role.localeCompare(b.role) || a.name.localeCompare(b.name, 'ko'))
+    .map((person) => ['교사', person.name, person.role === 'executive' ? '임원' : '담당교사'])
+  const crews = state.crews.filter((crew) => crew.active).sort((a, b) => a.name.localeCompare(b.name, 'ko')).flatMap((crew) => {
+    const assigned = state.assignments.filter((item) => item.crewId === crew.id)
+    const teacher = people.get(assigned.find((item) => item.primary)?.profileId ?? '') ?? ''
+    const helpers = assigned.filter((item) => !item.primary).map((item) => people.get(item.profileId) ?? '').join(', ')
+    const students = state.students.filter((student) => student.crewId === crew.id)
+    return students.length ? students.map((student) => ['학생', student.name, crew.name, teacher, helpers, crew.name]) : [['크루', '', crew.name, teacher, helpers, '']]
+  })
+  return workbookZip([
+    { name: '교사', content: sheet([['구분', '이름', '역할'], ...staff], [10, 16, 14]) },
+    { name: '학생', content: sheet([['구분', '이름', '크루', '담당교사', '보조교사', '기존 크루'], ...crews], [10, 16, 20, 16, 20, 20]) },
+  ])
+}
+
+export function downloadRoster(state: RosterState): void {
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  downloadFile('새벽이슬_명단_' + date + '.xlsx', new Blob([buildRosterWorkbook(state).buffer as ArrayBuffer], { type: MIME }))
 }
 
 export { HEADERS as registryHeaders }

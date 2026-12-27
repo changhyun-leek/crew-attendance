@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.57.4'
 // @ts-types="npm:@types/web-push@3.6.4"
 import webpush from 'npm:web-push@3.6.7'
+import { planRoster, type RosterInput, type RosterState } from './rosterPlan.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const PUBLISHABLE_KEY = Deno.env.get('SUPABASE_PUBLISHABLE_KEY') ?? Deno.env.get('SUPABASE_ANON_KEY')!
@@ -867,152 +868,77 @@ function crewNameKey(name: string): string {
   return name.normalize('NFC').replace(/\s+/g, '').toLocaleLowerCase('ko-KR')
 }
 
-type AnnualStaff = { name: string; role: 'teacher' | 'executive'; phoneLast4?: string }
-type AnnualCrew = { name: string; teacherName: string; students: string[] }
-type AnnualInput = { year: number; staff: AnnualStaff[]; crews: AnnualCrew[] }
-type RosterState = {
-  revision: string
-  staff: Array<{ id: string; name: string; role: string; active: boolean; hasAuth: boolean; hasCredential: boolean; pinReady: boolean }>
-  crews: Array<{ id: string; name: string; year: number; active: boolean }>
-  assignments: Array<{ crewId: string; profileId: string }>
-  students: Array<{ id: string; crewId: string; name: string; status: string }>
-}
-
-function validAnnualInput(body: Json): AnnualInput {
+function rosterInput(body: Json): RosterInput {
   const year = Number(body.year)
   const currentYear = Number(kstDate().slice(0, 4))
-  if (!Number.isInteger(year) || year < currentYear || year > currentYear + 1) throw new Error('올해 또는 내년으로 운영 연도를 입력해주세요.')
-  if (!Array.isArray(body.staff) || body.staff.length < 1 || body.staff.length > 150 ||
-      !Array.isArray(body.crews) || body.crews.length < 1 || body.crews.length > 100) throw new Error('학생 교적부와 교사 명단을 함께 확인해주세요.')
-  const staff: AnnualStaff[] = body.staff.map((item) => {
-    const name = cleanName(item?.name).normalize('NFC')
-    const role = item?.role
-    const phoneLast4 = String(item?.phoneLast4 ?? '')
-    if (name.length < 2 || !['teacher', 'executive'].includes(role) || (phoneLast4 && !/^\d{4}$/.test(phoneLast4))) {
-      throw new Error('교사 명단의 이름, 역할 또는 휴대전화 끝 4자리를 확인해주세요.')
-    }
-    return { name, role, phoneLast4 }
-  })
-  const staffByName = new Map(staff.map((teacher) => [teacher.name, teacher]))
-  if (staffByName.size !== staff.length) throw new Error('교사 명단에 같은 이름이 두 번 나옵니다. 표기와 중복 행을 확인해주세요.')
-  if (!staff.some((item) => item.role === 'executive')) throw new Error('교사 명단에 임원을 한 명 이상 지정해주세요.')
-  const crewKeys = new Set<string>()
-  const assigned = new Set<string>()
-  let studentCount = 0
-  const crews = body.crews.map((item): AnnualCrew => {
-    const name = cleanName(item?.name).normalize('NFC')
-    const teacherName = cleanName(item?.teacherName).normalize('NFC')
-    if (!name || !Array.isArray(item?.students) || item.students.length > 120) throw new Error('크루 또는 학생 목록 형식을 확인해주세요.')
-    const key = crewNameKey(name)
-    if (crewKeys.has(key)) throw new Error('같은 이름의 크루가 명단에 두 번 나옵니다.')
-    crewKeys.add(key)
-    if (key !== '새가족' || teacherName) {
-      if (!staffByName.has(teacherName)) throw new Error(name + ' 담당교사를 교사 명단에서 찾을 수 없습니다.')
-      if (assigned.has(teacherName)) throw new Error(teacherName + ' 선생님이 두 크루에 주 담당자로 배정되어 있습니다.')
-      assigned.add(teacherName)
-    }
-    const students: string[] = item.students.map((value: unknown) => cleanName(value).normalize('NFC'))
-    if (students.some((value) => !value) || new Set(students).size !== students.length) throw new Error(name + '의 학생 이름이 비었거나 중복됐습니다. 동명이인은 명단에서 구별해 주세요.')
-    studentCount += students.length
-    return { name, teacherName, students }
-  })
-  if (!studentCount || studentCount > 1500) throw new Error('학생 명단이 비었거나 입력 범위를 넘었습니다.')
+  const rawStaff = body.staff, rawCrews = body.crews
+  if (rawStaff === null && rawCrews === null) throw new Error('바꿀 교사 명단이나 학생 명단을 넣어주세요.')
+  if (rawCrews !== null && (!Number.isInteger(year) || year < currentYear || year > currentYear + 1)) throw new Error('운영 연도는 올해나 내년으로 정해주세요.')
+  const person = (value: unknown) => {
+    const name = cleanName(value).normalize('NFC')
+    if (name.length < 2) throw new Error('이름이 비었거나 한 글자인 선생님이 있습니다.')
+    return name
+  }
+  let staff: RosterInput['staff'] = null
+  if (rawStaff !== null) {
+    if (!Array.isArray(rawStaff) || !rawStaff.length || rawStaff.length > 150) throw new Error('교사 명단을 확인해주세요.')
+    staff = rawStaff.map((item) => ({ name: person(item?.name), ...(item?.role === 'teacher' || item?.role === 'executive' ? { role: item.role } : {}) }))
+  }
+  let crews: RosterInput['crews'] = null
+  if (rawCrews !== null) {
+    if (!Array.isArray(rawCrews) || !rawCrews.length || rawCrews.length > 100) throw new Error('크루 명단을 확인해주세요.')
+    crews = rawCrews.map((item) => {
+      const name = cleanName(item?.name).normalize('NFC')
+      if (!name || !Array.isArray(item?.students) || item.students.length > 120) throw new Error('크루 이름과 학생 목록을 확인해주세요.')
+      const students: string[] = item.students.map((value: unknown) => cleanName(value).normalize('NFC'))
+      if (students.some((value) => !value) || new Set(students).size !== students.length) throw new Error(name + '에 빈 이름이나 같은 이름이 있습니다.')
+      const from = Object.fromEntries(students.flatMap((student) => {
+        const previous = item.from && typeof item.from === 'object' && Object.hasOwn(item.from, student) ? cleanName(item.from[student]) : ''
+        return previous ? [[student, previous]] : []
+      }))
+      return { name, students, from, teacherName: item.teacherName ? person(item.teacherName) : '',
+        assistants: Array.isArray(item.assistants) ? item.assistants.slice(0, 5).map(person) : [] }
+    })
+    if (!crews.some((crew) => crew.students.length)) throw new Error('학생이 한 명도 없습니다. 파일을 확인해주세요.')
+  }
   return { year, staff, crews }
 }
 
-async function annualRoster(req: Request, body: Json, apply = false) {
-  const actor = await requireExecutive(req)
-  const input = validAnnualInput(body)
-  const importKey = 'annual:v1:' + await hmacHex(PIN_PEPPER, JSON.stringify(input))
-  if (apply) {
-    const { data: saved, error } = await admin.from('roster_imports').select('result_counts').eq('source_key', importKey).maybeSingle()
-    if (error) throw new Error('이전 명단 적용 결과를 확인하지 못했습니다.')
-    if (saved) return { ...saved.result_counts, alreadyApplied: true }
-  }
-  const { data, error } = await admin.rpc('annual_roster_state')
-  if (error) throw new Error('현재 운영 명단을 불러오지 못했습니다.')
-  const state = data as RosterState
-  if (state.crews.some((crew) => crew.year >= input.year)) throw new Error('이미 등록된 연도입니다. 연중 수정은 크루·교사·학생 관리에서 해주세요.')
-  const existingByName = new Map<string, RosterState['staff']>()
-  for (const profile of state.staff) {
-    const name = profile.name.normalize('NFC')
-    existingByName.set(name, [...(existingByName.get(name) ?? []), profile])
-  }
-  const matched = input.staff.map((teacher) => {
-    const options = existingByName.get(teacher.name) ?? []
-    if (options.length > 1) throw new Error(teacher.name + ' 교사의 기존 계정이 중복됩니다. 계정을 먼저 확인해주세요.')
-    const existing = options[0]
-    return { teacher, existing }
-  })
-  if (!matched.some(({ teacher, existing }) => teacher.role === 'executive' && existing?.role === 'executive' && existing.active && existing.pinReady)) {
-    throw new Error('앱에 한 번이라도 들어온 임원을 명단에 한 명 이상 포함해주세요. 임원이 모두 바뀌면 새 임원이 먼저 앱에 들어온 뒤 가져오세요.')
-  }
-  const matchedIds = new Set(matched.flatMap(({ existing }) => existing ? [existing.id] : []))
-  const activeCrews = state.crews.filter((crew) => crew.active)
-  const currentStudents = new Map<string, Set<string>>()
-  const currentCrewNames = new Map(activeCrews.map((crew) => [crew.id, crew.name]))
-  const currentTeachers = new Map(state.staff.map((teacher) => [teacher.id, teacher.name]))
-  const teacherByCrew = new Map(state.assignments.map((assignment) => [assignment.crewId, currentTeachers.get(assignment.profileId)]))
-  for (const { name, crewId } of state.students) {
-    const crewName = currentCrewNames.get(crewId)
-    if (!crewName) continue
-    const names = currentStudents.get(name) ?? new Set<string>()
-    names.add(crewName)
-    currentStudents.set(name, names)
-  }
-  const preview = {
-    year: input.year, revision: state.revision, importKey,
-    staff: matched.map(({ teacher, existing }) => ({ name: teacher.name, role: teacher.role,
-      change: !existing ? '신규' : !existing.active ? '복귀' : teacher.role === existing.role ? '유지' : '역할 변경' })),
-    retiringStaff: state.staff.filter((item) => item.active && !matchedIds.has(item.id)).map((item) => item.name),
-    closingCrews: activeCrews.map((crew) => ({ name: crew.name, teacherName: teacherByCrew.get(crew.id) ?? '', year: crew.year })),
-    outgoingStudents: [...currentStudents.keys()].filter((student) => !input.crews.some((crew) => crew.students.includes(student))),
-    crews: input.crews.map((crew) => ({ ...crew, students: crew.students.map((name) => ({ name, currentCrews: [...(currentStudents.get(name) ?? [])] })) })),
-    students: input.crews.reduce((count, crew) => count + crew.students.length, 0),
-  }
-  if (!apply) return preview
-  if (body.revision !== state.revision || body.importKey !== importKey) throw new Error('파일이나 현재 명단이 바뀌었습니다. 미리보기를 다시 확인해주세요.')
-
-  const staged: Array<{ id: string; authId: string }> = []
-  try {
-    const provisioned = []
-    for (const { teacher, existing } of matched) {
-      const id = existing?.id ?? crypto.randomUUID()
-      const phoneHash = teacher.phoneLast4 && !existing?.pinReady ? await activationHash(id, teacher.phoneLast4) : null
-      if (existing) {
-        provisioned.push({ id, name: teacher.name, role: teacher.role, phone_hash: phoneHash })
-        continue
-      }
-      const email = 'crew-' + id + '@users.saebyeokiseul.invalid'
-      const { data: account, error: accountError } = await admin.auth.admin.createUser({
-        email, password: await derivePassword(id, randomToken()), email_confirm: true,
-      })
-      if (accountError || !account.user) throw new Error('새 교사 인증 계정을 준비하지 못했습니다. 잠시 후 다시 시도해주세요.')
-      staged.push({ id, authId: account.user.id })
-      provisioned.push({ id, name: teacher.name, role: teacher.role, auth_id: account.user.id, email, phone_hash: phoneHash })
-    }
-    const idsByName = new Map(provisioned.map((teacher) => [teacher.name, teacher.id]))
-    const { data: result, error: resultError } = await admin.rpc('apply_annual_roster', {
-      actor_id: actor.id, target_year: input.year, expected_revision: state.revision, import_key: importKey, staff: provisioned,
-      crews: input.crews.map((crew) => ({ name: crew.name, teacher_id: idsByName.get(crew.teacherName) ?? null, students: crew.students })),
-    })
-    if (resultError) {
-      if (resultError.code === 'P0001') throw new Error(resultError.message)
-      throw new Error('명단 적용 결과를 확인하지 못했습니다. 같은 파일로 다시 조회해주세요.')
-    }
-    return result
-  } finally {
-    if (staged.length) {
-      // If a connection fails after commit, only remove candidates whose lack of a profile is confirmed.
-      const { data: accounts, error: checkError } = await admin.from('profiles').select('id').in('id', staged.map((item) => item.id))
-      if (!checkError && accounts) {
-        const used = new Set(accounts.map((item) => item.id))
-        await Promise.allSettled(staged.filter((item) => !used.has(item.id)).map((item) => admin.auth.admin.deleteUser(item.authId)))
-      }
-    }
-  }
+async function readRosterState(): Promise<RosterState> {
+  const { data, error } = await admin.rpc('roster_state')
+  if (error) throw new Error('현재 명단을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.')
+  return data as RosterState
 }
 
+function rosterDbError(error: { code?: string; message: string }): Error {
+  return new Error(error.code === 'P0001' ? error.message : '명단을 저장하지 못했습니다. 바뀐 내용은 없습니다. 잠시 후 다시 시도해주세요.')
+}
+
+async function replaceRoster(req: Request, body: Json, apply = false) {
+  const actor = await requireExecutive(req)
+  const input = rosterInput(body)
+  const state = await readRosterState()
+  const { plan, changes } = planRoster(input, state, actor.id, () => crypto.randomUUID())
+  if (!apply) return { revision: state.revision, changes }
+  if (body.revision !== state.revision) throw new Error('그사이 명단이 바뀌었습니다. 미리보기를 다시 만들어주세요.')
+  const { error } = await admin.rpc('apply_roster_plan', { actor_id: actor.id, expected_revision: state.revision, plan, summary: changes })
+  if (error) throw rosterDbError(error)
+  return { ok: true }
+}
+
+async function rosterHistory(req: Request) {
+  await requireExecutive(req)
+  const { data, error } = await admin.from('roster_changes').select('id,applied_at,summary,undone_at,profiles(display_name)').order('applied_at', { ascending: false }).limit(10)
+  if (error) throw error
+  return (data ?? []).map((item: any) => ({ id: item.id, appliedAt: item.applied_at, appliedBy: item.profiles?.display_name ?? '', undone: Boolean(item.undone_at), summary: item.summary }))
+}
+
+async function undoRoster(req: Request, body: Json) {
+  const actor = await requireExecutive(req)
+  const { error } = await admin.rpc('undo_roster_change', { actor_id: actor.id, change_id: String(body.changeId ?? '') })
+  if (error) throw rosterDbError(error)
+  return { ok: true }
+}
 
 async function importRoster(req: Request, body: Json) {
   const executive = await requireExecutive(req)
@@ -1186,7 +1112,7 @@ async function reminderStatus(req: Request, body: Json) {
   const attendanceDate = validDate(body.date) ? body.date : kstThisWeekSunday()
   const [crewsResult, assignmentsResult, sessionsResult, membershipsResult, remindersResult] = await Promise.all([
     admin.from('crews').select('id,name').eq('active', true).order('name'),
-    admin.from('crew_assignments').select('crew_id,profile_id,profiles(display_name)').is('ends_on', null),
+    admin.from('crew_assignments').select('crew_id,profile_id,profiles(display_name)').eq('is_primary', true).is('ends_on', null),
     admin.from('attendance_sessions').select('id,crew_id').eq('attendance_date', attendanceDate),
     admin.from('crew_memberships').select('crew_id').eq('status', 'active'),
     admin.from('attendance_reminders').select('crew_id,created_at').eq('attendance_date', attendanceDate).order('created_at', { ascending: false }),
@@ -1239,7 +1165,7 @@ async function sendAttendanceReminder(req: Request, body: Json) {
   requirePushConfiguration()
   const crewId = String(body.crewId ?? '')
   const attendanceDate = validDate(body.date) ? body.date : kstThisWeekSunday()
-  const { data: assignment, error: assignmentError } = await admin.from('crew_assignments').select('profile_id,profiles(display_name),crews(name)').eq('crew_id', crewId).is('ends_on', null).single()
+  const { data: assignment, error: assignmentError } = await admin.from('crew_assignments').select('profile_id,profiles(display_name),crews(name)').eq('crew_id', crewId).eq('is_primary', true).is('ends_on', null).single()
   if (assignmentError || !assignment) throw new Error('담당교사가 배정된 크루인지 확인해주세요.')
   const statuses = await reminderStatus(req, { date: attendanceDate }) as any[]
   const target = statuses.find((item) => item.crewId === crewId)
@@ -1306,7 +1232,7 @@ async function manageCrew(req: Request, body: Json) {
     ])
     if (!crew || !teacher) throw new Error('운영 중인 크루와 사용 중인 담당교사를 선택해주세요.')
     const today = kstDate()
-    const { data: closed, error: closeError } = await admin.from('crew_assignments').update({ ends_on: today }).or(`crew_id.eq.${crewId},profile_id.eq.${profileId}`).is('ends_on', null).select('id')
+    const { data: closed, error: closeError } = await admin.from('crew_assignments').update({ ends_on: today }).or(`and(crew_id.eq.${crewId},is_primary.eq.true),profile_id.eq.${profileId}`).is('ends_on', null).select('id')
     if (closeError) throw closeError
     const { error } = await admin.from('crew_assignments').insert({ crew_id: crewId, profile_id: profileId, starts_on: today, is_primary: true })
     if (error) {
@@ -1375,7 +1301,7 @@ async function adminWorkspace(req: Request) {
     admin.from('custom_fields').select('id,title,description,field_type,options,required,crew_id,active_from,active_until').eq('active', true).order('created_at', { ascending: false }),
     admin.from('feedback_items').select('id,actor_name,actor_role,category,message,page,status,created_at').order('created_at', { ascending: false }).limit(200),
     admin.from('crews').select('id,name,operating_year,active').order('active', { ascending: false }).order('name'),
-    admin.from('crew_assignments').select('crew_id,profile_id,ends_on,profiles(display_name)').is('ends_on', null),
+    admin.from('crew_assignments').select('crew_id,profile_id,ends_on,profiles(display_name)').eq('is_primary', true).is('ends_on', null),
     admin.from('profiles').select('id,display_name,role,active').order('role').order('display_name'),
     admin.from('crew_memberships').select('id,crew_id,status,students(id,display_name),crews!inner(name,active)').eq('crews.active', true).neq('status', 'left').order('sort_order'),
   ])
@@ -1510,8 +1436,11 @@ async function handleRequest(req: Request) {
       'admin-create-custom-field': () => createCustomField(req, body),
       'admin-create-user': () => createUser(req, body),
       'admin-import-roster': () => importRoster(req, body),
-      'admin-roster-preview': () => annualRoster(req, body),
-      'admin-roster-apply': () => annualRoster(req, body, true),
+      'admin-roster-state': async () => { await requireExecutive(req); return readRosterState() },
+      'admin-roster-preview': () => replaceRoster(req, body),
+      'admin-roster-apply': () => replaceRoster(req, body, true),
+      'admin-roster-history': () => rosterHistory(req),
+      'admin-roster-undo': () => undoRoster(req, body),
       'get-student-registry': () => studentRegistry(req, body),
       'save-student-registry': () => studentRegistry(req, body, true),
       'admin-registry-export': () => exportStudentRegistry(req),
