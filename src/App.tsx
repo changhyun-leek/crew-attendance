@@ -10,7 +10,6 @@ import {
   History,
   LayoutDashboard,
   ListPlus,
-  LockKeyhole,
   LogOut,
   Megaphone,
   Menu,
@@ -93,9 +92,9 @@ function App() {
   const updateNotice = <PwaUpdateNotice automatic={safeToUpdate} update={update} />
 
   if (screen === 'login') {
-    return <LoginPage updateNotice={updateNotice} onLogin={(nextProfile) => {
+    return <LoginPage updateNotice={updateNotice} onLogin={(nextProfile, entry) => {
       setProfile(nextProfile)
-      setScreen(nextProfile.role === 'executive' ? 'dashboard' : 'attendance')
+      setScreen(nextProfile.role === 'executive' && entry === 'executive' ? 'dashboard' : 'attendance')
     }} onAssistant={(nextSnapshot) => {
       setAssistantMode(true)
       setSnapshot(nextSnapshot)
@@ -104,7 +103,7 @@ function App() {
   }
 
   if (screen === 'dashboard' && profile?.role === 'executive') {
-    return <><ExecutiveDashboard profile={profile} onLogout={logout} updateNotice={updateNotice} /><FeedbackButton onClick={() => setFeedbackOpen(true)} />{feedbackOpen && <FeedbackDialog actorName={profile.name} actorRole="executive" page="임원 화면" onClose={() => setFeedbackOpen(false)} />}</>
+    return <><ExecutiveDashboard profile={profile} onOpenCrew={profile.crewId ? () => setScreen('attendance') : undefined} onLogout={logout} updateNotice={updateNotice} /><FeedbackButton onClick={() => setFeedbackOpen(true)} />{feedbackOpen && <FeedbackDialog actorName={profile.name} actorRole="executive" page="임원 화면" onClose={() => setFeedbackOpen(false)} />}</>
   }
 
   return <><AttendancePage
@@ -113,13 +112,14 @@ function App() {
     initialSnapshot={snapshot}
     assistantMode={assistantMode}
     online={online}
+    onOpenDashboard={!assistantMode && profile?.role === 'executive' ? () => setScreen('dashboard') : undefined}
     onLogout={logout}
   /><FeedbackButton onClick={() => setFeedbackOpen(true)} />{feedbackOpen && <FeedbackDialog actorName={snapshot?.actor.name ?? profile?.name ?? '임시교사'} actorRole={assistantMode ? 'assistant' : 'teacher'} page="출석체크" onClose={() => setFeedbackOpen(false)} />}</>
 }
 
 function LoginPage({ updateNotice, onLogin, onAssistant }: {
   updateNotice: ReactNode
-  onLogin: (profile: AuthenticatedProfile) => void
+  onLogin: (profile: AuthenticatedProfile, entry: 'teacher' | 'executive') => void
   onAssistant: (snapshot: AttendanceSnapshot) => void
 }) {
   const [entry, setEntry] = useState<'choose' | 'teacher' | 'executive'>(() => {
@@ -127,7 +127,7 @@ function LoginPage({ updateNotice, onLogin, onAssistant }: {
     return role === 'assistant' ? 'teacher' : role === 'teacher' || role === 'executive' ? role : 'choose'
   })
   const [cards, setCards] = useState<CrewLoginCard[]>([])
-  const [selected, setSelected] = useState<CrewLoginCard | null>(null)
+  const [entering, setEntering] = useState('')
   const [assistantOpen, setAssistantOpen] = useState(false)
   const [inviteCode] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('temporary') ?? '')
   const developerMode = isDemoMode && new URLSearchParams(window.location.search).get('developer') === '1'
@@ -171,6 +171,15 @@ function LoginPage({ updateNotice, onLogin, onAssistant }: {
     else setEntry(next)
   }
 
+  async function enter(card: CrewLoginCard) {
+    if (entering || entry === 'choose') return
+    setEntering(card.teacherId)
+    setError('')
+    try { onLogin(await api.enter(card.teacherId), entry) }
+    catch (reason) { setError(reason instanceof Error ? reason.message : '들어가지 못했습니다. 다시 시도해주세요.') }
+    finally { setEntering('') }
+  }
+
   function goBack() {
     currentSearch.current += 1
     setLoading(false)
@@ -189,7 +198,7 @@ function LoginPage({ updateNotice, onLogin, onAssistant }: {
     <section className="login-hero">
       <h1>새벽이슬 청소년부<br />출석관리</h1>
       <p className="hero-copy">내 크루의 주일 출석을 확인하세요.</p>
-      {isDemoMode && <small className="demo-badge">가상 자료 · PIN 1234</small>}
+      {isDemoMode && <small className="demo-badge">가상 자료</small>}
     </section>
 
     <section className="login-panel" aria-labelledby="teacher-title">
@@ -202,8 +211,8 @@ function LoginPage({ updateNotice, onLogin, onAssistant }: {
         {developerMode && <section className="management-card" aria-label="개발자 확인 도구">
           <h3>개발자 모드</h3>
           <p>가상 자료로 화면과 기능을 확인합니다. 연습한 내용은 운영 출석부에 저장되지 않습니다.</p>
-          <button className="secondary-button" onClick={() => void api.teacherLogin('teacher-1', '1234').then(onLogin)}>크루교사 기능 확인</button>
-          <button className="secondary-button" onClick={() => void api.executiveDemoLogin().then(onLogin)}>임원교사 기능 확인</button>
+          <button className="secondary-button" onClick={() => void api.enter('teacher-1').then((next) => onLogin(next, 'teacher'))}>크루교사 기능 확인</button>
+          <button className="secondary-button" onClick={() => void api.executiveDemoLogin().then((next) => onLogin(next, 'executive'))}>임원교사 기능 확인</button>
           <button className="secondary-button" onClick={() => { openEntry('teacher'); setAssistantOpen(true) }}>임시교사 기능 확인</button>
         </section>}
       </> : <>
@@ -214,9 +223,9 @@ function LoginPage({ updateNotice, onLogin, onAssistant }: {
         {loading && <LoadingBlock label="교사 명단을 불러오는 중" />}
         {error && <ErrorBlock message={error} />}
         <div className="teacher-grid">
-          {visibleCards.map((card) => <button className="teacher-card" key={card.teacherId} onClick={() => setSelected(card)}>
+          {visibleCards.map((card) => <button className="teacher-card" key={card.teacherId} disabled={!!entering} onClick={() => void enter(card)}>
             <span className="avatar" aria-hidden="true">{card.teacherName.slice(0, 1)}</span>
-            <span><strong>{card.teacherName} 선생님 {card.needsSetup && <em className="first-use-badge">처음 사용</em>}</strong><small>{card.crewName}</small></span>
+            <span><strong>{card.teacherName} 선생님</strong><small>{entering === card.teacherId ? '들어가는 중…' : card.crewName}</small></span>
             <span className="card-arrow" aria-hidden="true">›</span>
           </button>)}
           {searched && !loading && !visibleCards.length && <p className="empty-result">{cards.length ? '검색 결과가 없습니다. 이름을 다시 확인해주세요.' : '등록된 선생님이 없습니다.'}</p>}
@@ -226,102 +235,11 @@ function LoginPage({ updateNotice, onLogin, onAssistant }: {
 
     </div>
     <footer className="login-footer"><a href={import.meta.env.BASE_URL + 'guide/'}>설치 · 사용법</a></footer>
-    {selected && (selected.needsSetup ? <FirstPinSetupModal card={selected} onClose={() => setSelected(null)} onSuccess={onLogin} /> : <PinModal card={selected} onClose={() => setSelected(null)} onSuccess={onLogin} />)}
     {assistantOpen && <AssistantModal inviteCode={inviteCode} onClose={() => setAssistantOpen(false)} onSuccess={(result) => {
       if (inviteCode) window.history.replaceState(null, '', window.location.pathname + window.location.search)
       onAssistant(result)
     }} />}
   </main>
-}
-
-function FirstPinSetupModal({ card, onClose, onSuccess }: {
-  card: CrewLoginCard
-  onClose: () => void
-  onSuccess: (profile: AuthenticatedProfile) => void
-}) {
-  const [phoneLast4, setPhoneLast4] = useState('')
-  const [pin, setPin] = useState('')
-  const [confirmPin, setConfirmPin] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    if (!/^\d{4}$/.test(phoneLast4)) return setError('본인 휴대폰 번호의 마지막 4자리를 입력해주세요.')
-    if (!/^\d{4,6}$/.test(pin)) return setError('새 PIN은 숫자 4~6자리로 정해주세요.')
-    if (pin !== confirmPin) return setError('새 PIN 두 개가 서로 다릅니다.')
-    setBusy(true); setError('')
-    try { onSuccess(await api.teacherFirstSetup(card.teacherId, phoneLast4, pin)) }
-    catch (reason) { setError(reason instanceof Error ? reason.message : '처음 사용 설정에 실패했습니다.') }
-    finally { setBusy(false) }
-  }
-
-  return <div className="modal-backdrop" role="presentation">
-    <section className="pin-sheet first-setup-sheet" role="dialog" aria-modal="true" aria-labelledby="first-pin-title">
-      <button className="icon-button close-button" onClick={onClose} aria-label="닫기"><X /></button>
-      <div className="pin-header"><span className="avatar large">{card.teacherName.slice(0, 1)}</span><div><h2 id="first-pin-title">처음 사용 설정</h2><p>{card.teacherName} 선생님 · {card.crewName}</p></div></div>
-      <div className="first-setup-guide"><strong>처음 한 번만 확인합니다</strong><p>교적부에 등록된 본인 휴대폰 번호 끝 4자리를 입력한 뒤, 앞으로 사용할 PIN을 직접 정해주세요.</p>{isDemoMode && <small>미리보기 본인 확인 번호: 0000</small>}</div>
-      <form className="first-setup-form" onSubmit={submit}>
-        <label>휴대폰 번호 끝 4자리<input autoFocus inputMode="numeric" autoComplete="off" value={phoneLast4} onChange={(event) => setPhoneLast4(event.target.value.replace(/\D/g, '').slice(0, 4))} placeholder="예: 1234" maxLength={4} /></label>
-        <label>새 로그인 PIN (숫자 4~6자리)<input type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="새 PIN" maxLength={6} /></label>
-        <label>새 PIN 한 번 더<input type="password" inputMode="numeric" autoComplete="new-password" value={confirmPin} onChange={(event) => setConfirmPin(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="새 PIN 확인" maxLength={6} /></label>
-        {error && <p className="inline-error" role="alert">{error}</p>}
-        <button className="primary-button" disabled={busy}>{busy ? '설정 중…' : '내 PIN 설정하고 시작'}</button>
-      </form>
-      <p className="privacy-note"><ShieldCheck size={16} /> 휴대폰 번호 원문은 저장하지 않으며 본인 확인에만 사용합니다.</p>
-    </section>
-  </div>
-}
-
-function PinModal({ card, onClose, onSuccess }: {
-  card: CrewLoginCard
-  onClose: () => void
-  onSuccess: (profile: AuthenticatedProfile) => void
-}) {
-  const [pin, setPin] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9]
-
-  async function submit() {
-    if (pin.length < 4) return setError('PIN 4~6자리를 입력해주세요.')
-    setBusy(true)
-    setError('')
-    try { onSuccess(await api.teacherLogin(card.teacherId, pin)) }
-    catch (reason) { setError(reason instanceof Error ? reason.message : '로그인에 실패했습니다.'); setPin('') }
-    finally { setBusy(false) }
-  }
-
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (busy) return
-      if (event.key >= '0' && event.key <= '9') {
-        setPin((current) => current.length < 6 ? `${current}${event.key}` : current)
-      } else if (event.key === 'Backspace') {
-        setPin((current) => current.slice(0, -1))
-      } else if (event.key === 'Enter') {
-        void submit()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  })
-
-  return <div className="modal-backdrop" role="presentation">
-    <section className="pin-sheet" role="dialog" aria-modal="true" aria-labelledby="pin-title">
-      <button className="icon-button close-button" onClick={onClose} aria-label="닫기"><X /></button>
-      <div className="pin-header"><span className="avatar large">{card.teacherName.slice(0, 1)}</span><div><h2 id="pin-title">{card.teacherName} {card.role === 'executive' ? '임원' : '선생님'}</h2><p>{card.crewName}</p></div></div>
-      <p className="pin-guide">숫자 PIN을 입력해주세요</p>
-      <div className="pin-dots" aria-label={`${pin.length}자리 입력됨`}>{[0, 1, 2, 3, 4, 5].map((index) => <span key={index} className={pin.length > index ? 'filled' : ''} />)}</div>
-      {error && <p className="inline-error" role="alert">{error}</p>}
-      <div className="keypad">
-        {digits.map((digit) => <button key={digit} disabled={busy || pin.length >= 6} onClick={() => setPin(`${pin}${digit}`)}>{digit}</button>)}
-        <button aria-label="한 자리 지우기" disabled={busy || !pin} onClick={() => setPin(pin.slice(0, -1))}>←</button>
-        <button disabled={busy || pin.length >= 6} onClick={() => setPin(`${pin}0`)}>0</button>
-        <button className="keypad-confirm" aria-label="PIN 확인" disabled={busy || pin.length < 4} onClick={submit}>{busy ? <RefreshCw className="spin" /> : <Check />}</button>
-      </div>
-    </section>
-  </div>
 }
 
 function AssistantModal({ inviteCode, onClose, onSuccess }: {
@@ -402,18 +320,19 @@ function AssistantInviteDialog({ crewId, onClose }: { crewId: string; onClose: (
   </section></div>
 }
 
-export function AttendancePage({ profile, initialSnapshot, assistantMode, online, onLogout, updateNotice }: {
+export function AttendancePage({ profile, initialSnapshot, assistantMode, online, onOpenDashboard, onLogout, updateNotice }: {
   updateNotice: ReactNode
   profile: AuthenticatedProfile | null
   initialSnapshot: AttendanceSnapshot | null
   assistantMode: boolean
   online: boolean
+  onOpenDashboard?: () => void
   onLogout: () => void
 }) {
   const [inviteOpen, setInviteOpen] = useState(false)
   const [date, setDate] = useState(initialSnapshot?.attendanceDate ?? thisWeekSunday())
   const [data, setData] = useState<AttendanceSnapshot | null>(initialSnapshot)
-  const [loading, setLoading] = useState(!initialSnapshot)
+  const [loading, setLoading] = useState(!initialSnapshot && !!profile?.crewId)
   const [error, setError] = useState('')
   const [saveState, setSaveState] = useState<Record<string, SaveState>>({})
   const [longOpen, setLongOpen] = useState(false)
@@ -424,7 +343,6 @@ export function AttendancePage({ profile, initialSnapshot, assistantMode, online
   const [nameEditOpen, setNameEditOpen] = useState(false)
   const [assistantName, setAssistantName] = useState(initialSnapshot?.actor.name ?? '')
   const [detailMember, setDetailMember] = useState<AttendanceMember | null>(null)
-  const [pinChangeOpen, setPinChangeOpen] = useState(false)
   const [bulkBusy, setBulkBusy] = useState(false)
   const [manageBusy, setManageBusy] = useState(false)
   const loadSequence = useRef(0)
@@ -556,6 +474,8 @@ export function AttendancePage({ profile, initialSnapshot, assistantMode, online
         <div className="count unchecked"><span>미체크</span><strong>{counts.unchecked}</strong></div>
       </div>
     </section>
+    {onOpenDashboard && <div className="teacher-quick-actions"><button className="secondary-button" onClick={onOpenDashboard}><LayoutDashboard /> 임원 화면</button></div>}
+    {!crewId && <p className="empty-result">아직 배정된 크루가 없습니다. 임원 선생님이 크루를 배정하면 출석 명단이 나옵니다.</p>}
     {loading && <LoadingBlock label="출석 명단을 불러오는 중" />}
     {error && <ErrorBlock message={error} onRetry={load} />}
     {data && <>
@@ -580,7 +500,6 @@ export function AttendancePage({ profile, initialSnapshot, assistantMode, online
         {!!counts.unchecked && <button className="outline-danger" disabled={!online || bulkBusy || stale} onClick={markUncheckedAbsent}>{bulkBusy ? '일괄 저장 중…' : `미체크 ${counts.unchecked}명 모두 결석 처리`}</button>}
         <button className="primary-button" onClick={copyReport}><Clipboard /> 보고 문구 복사</button>
         {!assistantMode && <button className="secondary-button" onClick={() => setManageOpen(!manageOpen)}><Settings /> 학생 관리</button>}
-        {!assistantMode && <button className="secondary-button" onClick={() => setPinChangeOpen(true)}><LockKeyhole /> 내 PIN 변경</button>}
       </section>
       {inviteOpen && crewId && <AssistantInviteDialog crewId={crewId} onClose={() => setInviteOpen(false)} />}
       {!assistantMode && !isAndroidApp && <TeacherNotificationControl />}
@@ -606,7 +525,6 @@ export function AttendancePage({ profile, initialSnapshot, assistantMode, online
         } else void load()
       }} />}
     {nameEditOpen && <div className="modal-backdrop"><form className="small-dialog" onSubmit={correctAssistantName}><button type="button" className="icon-button close-button" onClick={() => setNameEditOpen(false)} aria-label="닫기"><X /></button><h2>임시교사 이름 수정</h2><p>현재 세션의 표시 이름이 바뀌며 이전 이름도 변경 이력에 남습니다.</p><label htmlFor="corrected-name">임시교사 이름</label><input id="corrected-name" disabled={manageBusy} value={assistantName} onChange={(event) => setAssistantName(event.target.value)} /><button className="primary-button" disabled={manageBusy}>{manageBusy ? '수정 중…' : '이름 수정'}</button></form></div>}
-    {pinChangeOpen && <PinChangeDialog onClose={() => setPinChangeOpen(false)} />}
     {detailMember && data && <StudentDetailsDialog member={detailMember} fields={data.customFields} assistantMode={assistantMode} onClose={() => setDetailMember(null)} onSave={async (details) => {
       const updated = await api.updateAttendanceDetails(data.sessionId, detailMember.membershipId, details, assistantMode)
       setData((current) => current?.sessionId === updated.sessionId ? updated : current); setDetailMember(null)
@@ -622,26 +540,6 @@ function AttendanceRow({ member, state, disabled, onMark, onDetails }: { member:
       <button disabled={disabled} aria-pressed={member.attendanceStatus === 'absent'} className={member.attendanceStatus === 'absent' ? 'selected-absent' : ''} onClick={() => onMark(member, 'absent')}><X />결석</button>
     </div>
   </article>
-}
-
-function PinChangeDialog({ onClose }: { onClose: () => void }) {
-  const [currentPin, setCurrentPin] = useState('')
-  const [newPin, setNewPin] = useState('')
-  const [confirmPin, setConfirmPin] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [done, setDone] = useState(false)
-  const pinInput = (value: string) => value.replace(/\D/g, '').slice(0, 6)
-  async function submit(event: FormEvent) {
-    event.preventDefault(); setError('')
-    if (newPin !== confirmPin) return setError('새 PIN 두 번이 서로 다릅니다.')
-    if (newPin.length < 4) return setError('새 PIN을 숫자 4~6자리로 입력해주세요.')
-    setBusy(true)
-    try { await api.changePin(currentPin, newPin); setDone(true) }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'PIN을 변경하지 못했습니다.') }
-    finally { setBusy(false) }
-  }
-  return <div className="modal-backdrop"><form className="small-dialog pin-change-dialog" onSubmit={submit}><button type="button" className="icon-button close-button" onClick={onClose} aria-label="PIN 변경 닫기"><X /></button>{done ? <><Check className="sent-icon" /><h2>PIN을 변경했습니다</h2><p>다음 로그인부터 새 PIN을 사용해주세요. 현재 로그인은 그대로 유지됩니다.</p><button type="button" className="primary-button" onClick={onClose}>확인</button></> : <><p className="eyebrow">내 로그인 관리</p><h2>내 PIN 변경</h2><p>본인 확인을 위해 현재 PIN을 먼저 입력합니다. 숫자 6자리를 권장합니다.</p><label>현재 PIN<input autoFocus required type="password" inputMode="numeric" autoComplete="current-password" pattern="[0-9]{4,6}" value={currentPin} onChange={(event) => setCurrentPin(pinInput(event.target.value))} /></label><label>새 PIN<input required type="password" inputMode="numeric" autoComplete="new-password" pattern="[0-9]{4,6}" value={newPin} onChange={(event) => setNewPin(pinInput(event.target.value))} /></label><label>새 PIN 한 번 더<input required type="password" inputMode="numeric" autoComplete="new-password" pattern="[0-9]{4,6}" value={confirmPin} onChange={(event) => setConfirmPin(pinInput(event.target.value))} /></label>{error && <p className="inline-error" role="alert">{error}</p>}<button className="primary-button" disabled={busy}>{busy ? '변경 중…' : 'PIN 변경하기'}</button></>}</form></div>
 }
 
 function StudentDetailsDialog({ member, fields, assistantMode, onClose, onSave }: { member: AttendanceMember; fields: AttendanceSnapshot['customFields']; assistantMode: boolean; onClose: () => void; onSave: (details: { absenceReason: string; contactStatus: ContactStatus; specialNote?: string; customResponses: Record<string, string> }) => Promise<void> }) {
@@ -671,7 +569,7 @@ function StudentDetailsDialog({ member, fields, assistantMode, onClose, onSave }
 }
 
 type AdminTab = 'overview' | 'records' | 'notices' | 'feedback' | 'crews' | 'teachers' | 'students' | 'events' | 'annual'
-function ExecutiveDashboard({ profile, onLogout, updateNotice }: { profile: AuthenticatedProfile; onLogout: () => void; updateNotice: ReactNode }) {
+function ExecutiveDashboard({ profile, onOpenCrew, onLogout, updateNotice }: { profile: AuthenticatedProfile; onOpenCrew?: () => void; onLogout: () => void; updateNotice: ReactNode }) {
   const [tab, setTab] = useState<AdminTab>('overview')
   const [mobileNav, setMobileNav] = useState(false)
   const [filters, setFilters] = useState({ from: thisWeekSunday(), to: thisWeekSunday(), crew: '', student: '', status: '', actor: '', notes: '' })
@@ -758,7 +656,7 @@ function ExecutiveDashboard({ profile, onLogout, updateNotice }: { profile: Auth
         {group.items.map(([id, label, Icon]) => <button key={id} className={tab === id ? 'active' : ''} aria-current={tab === id ? 'page' : undefined}
           onClick={() => { setTab(id); setMobileNav(false) }}><Icon aria-hidden="true" />{label}</button>)}
       </div>)}</nav>
-      <div className="nav-user"><span>{profile.name}</span><small>임원 관리자</small><ThemeControl variant="nav" /><button onClick={onLogout}><LogOut />로그아웃</button></div>
+      <div className="nav-user"><span>{profile.name}</span><small>임원 관리자</small><ThemeControl variant="nav" />{onOpenCrew && <button onClick={onOpenCrew}><Users />내 크루 출석</button>}<button onClick={onLogout}><LogOut />로그아웃</button></div>
     </aside>
     <main className="dashboard-main">
       <header className="dashboard-header"><button className="mobile-menu" onClick={() => setMobileNav(!mobileNav)} aria-label="메뉴"><Menu /></button><h1>{nav.find(([id]) => id === tab)?.[1]}</h1>{(tab === 'overview' || tab === 'records') && <div className="export-buttons"><button onClick={txt}><Download />TXT</button><button onClick={csv}><Download />CSV</button><button onClick={() => void xlsx()}><Download />출석 XLSX</button></div>}</header>
@@ -815,11 +713,9 @@ function ExecutiveWorkspace({ tab, onNotice }: { tab: 'notices' | 'feedback'; on
 function AdminManagement({ tab, onDone }: { tab: 'crews' | 'teachers' | 'students'; onDone: () => void }) {
   const [workspace, setWorkspace] = useState<AdminWorkspaceData | null>(null)
   const [name, setName] = useState('')
-  const [pin, setPin] = useState('')
   const [extra, setExtra] = useState('')
   const [busy, setBusy] = useState(false)
   const [crewTeachers, setCrewTeachers] = useState<Record<string, string>>({})
-  const [resetPins, setResetPins] = useState<Record<string, string>>({})
   const [moveTargets, setMoveTargets] = useState<Record<string, string>>({})
   const [studentSearch, setStudentSearch] = useState('')
   const [error, setError] = useState('')
@@ -859,18 +755,18 @@ function AdminManagement({ tab, onDone }: { tab: 'crews' | 'teachers' | 'student
     const succeeded = tab === 'crews'
       ? await run('admin-manage-crew', { operation: 'create', name, year: Number(extra) || new Date().getFullYear() })
       : tab === 'teachers'
-        ? await run('admin-create-user', { name, pin, role: extra || 'teacher' })
+        ? await run('admin-create-user', { name, role: extra || 'teacher' })
         : false
     if (tab === 'students') {
       const crew = workspace?.crews.find((item) => item.id === extra && item.active)
       if (crew) setRegistry({ crewId: crew.id, crewName: crew.name })
     }
-    if (succeeded) { setName(''); setPin(''); setExtra('') }
+    if (succeeded) { setName(''); setExtra('') }
   }
 
   if (!workspace) return error ? <ErrorBlock message={error} onRetry={load} /> : <LoadingBlock label="관리 목록을 불러오는 중" />
   const activeCrews = workspace.crews.filter((crew) => crew.active)
-  const teachers = workspace.users.filter((user) => user.role === 'teacher' && user.active)
+  const teachers = workspace.users.filter((user) => user.active)
   const visibleMemberships = workspace.memberships.filter((member) => member.studentName.includes(studentSearch.trim()))
 
   return <section className="management-stack">
@@ -883,7 +779,6 @@ function AdminManagement({ tab, onDone }: { tab: 'crews' | 'teachers' | 'student
       <div className="management-intro"><h2>{tab === 'crews' ? '새 크루 만들기' : tab === 'teachers' ? '교사·임원 등록' : '학생 등록'}</h2><p>이름을 보고 선택할 수 있도록 구성했습니다. 기존 기록은 삭제하지 않습니다.</p></div>
       <form className="admin-form" onSubmit={submit}>
         {tab !== 'students' && <label>{tab === 'crews' ? '크루명' : '교사 이름'}<input required maxLength={30} value={name} onChange={(event) => setName(event.target.value)} /></label>}
-        {tab === 'teachers' && <label>처음 사용할 4~6자리 PIN<input required inputMode="numeric" pattern="[0-9]{4,6}" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} /></label>}
         <label>{tab === 'crews' ? '운영 연도' : tab === 'teachers' ? '역할' : '소속 크루'}
           {tab === 'teachers' ? <select value={extra || 'teacher'} onChange={(event) => setExtra(event.target.value)}><option value="teacher">담당교사</option><option value="executive">임원교사</option></select> : tab === 'students' ? <select required value={extra} onChange={(event) => setExtra(event.target.value)}><option value="">크루 선택</option>{activeCrews.map((crew) => <option key={crew.id} value={crew.id}>{crew.name}</option>)}</select> : <input inputMode="numeric" value={extra} onChange={(event) => setExtra(event.target.value.replace(/\D/g, '').slice(0, 4))} placeholder={String(new Date().getFullYear())} />}
         </label>
@@ -894,7 +789,7 @@ function AdminManagement({ tab, onDone }: { tab: 'crews' | 'teachers' | 'student
 
     {tab === 'crews' && <div className="management-list"><h2>크루와 담당교사</h2>{workspace.crews.map((crew) => <article key={crew.id} className={!crew.active ? 'inactive' : ''}><div><strong>{crew.name}</strong><small>{crew.operatingYear}년 · {crew.active ? '운영 중' : '운영 종료'}{crew.teacherName ? ` · ${crew.teacherName} 선생님` : ' · 담당교사 미배정'}</small></div>{crew.active && <div className="management-actions"><select aria-label={`${crew.name} 담당교사`} value={crewTeachers[crew.id] ?? ''} onChange={(event) => setCrewTeachers({ ...crewTeachers, [crew.id]: event.target.value })}><option value="">담당교사 선택</option>{teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.name}</option>)}</select><button disabled={busy || !crewTeachers[crew.id]} onClick={() => void run('admin-manage-crew', { operation: 'assign', crewId: crew.id, profileId: crewTeachers[crew.id] }, crew.teacherId && crew.teacherId !== crewTeachers[crew.id] ? crew.name + ' 담당교사를 교체할까요?' : undefined)}>담당교사 저장</button><button className="danger-button" disabled={busy} onClick={() => void run('admin-manage-crew', { operation: 'end', crewId: crew.id }, `${crew.name} 운영을 종료할까요? 과거 기록은 유지됩니다.`)}>운영 종료</button></div>}</article>)}</div>}
 
-    {tab === 'teachers' && <div className="management-list"><h2>등록된 교사</h2>{workspace.users.map((user) => <article key={user.id} className={!user.active ? 'inactive' : ''}><div><strong>{user.name}</strong><small>{user.role === 'executive' ? '임원교사' : '담당교사'} · {user.active ? '사용 중' : '비활성'}</small></div><div className="management-actions"><input aria-label={`${user.name} 새 PIN`} inputMode="numeric" placeholder="새 PIN" value={resetPins[user.id] ?? ''} onChange={(event) => setResetPins({ ...resetPins, [user.id]: event.target.value.replace(/\D/g, '').slice(0, 6) })} /><button disabled={busy || (resetPins[user.id]?.length ?? 0) < 4} onClick={() => void run('admin-reset-pin', { profileId: user.id, pin: resetPins[user.id] }, `${user.name} 선생님의 PIN을 초기화할까요?`)}>PIN 초기화</button><button className={user.active ? 'danger-button' : ''} disabled={busy} onClick={() => void run('admin-manage-user', { operation: 'set-active', profileId: user.id, active: !user.active }, `${user.name} 계정을 ${user.active ? '비활성화' : '다시 활성화'}할까요?`)}>{user.active ? '비활성화' : '활성화'}</button></div></article>)}</div>}
+    {tab === 'teachers' && <div className="management-list"><h2>등록된 교사</h2>{workspace.users.map((user) => <article key={user.id} className={!user.active ? 'inactive' : ''}><div><strong>{user.name}</strong><small>{user.role === 'executive' ? '임원교사' : '담당교사'} · {user.active ? '사용 중' : '비활성'}</small></div><div className="management-actions"><button disabled={busy || !user.active} onClick={() => void run('admin-manage-user', { operation: 'set-role', profileId: user.id, role: user.role === 'executive' ? 'teacher' : 'executive' }, user.role === 'executive' ? `${user.name} 선생님을 담당교사로 바꿀까요? 임원 화면을 볼 수 없게 됩니다.` : `${user.name} 선생님을 임원으로 바꿀까요? 전체 학생 정보와 명단을 관리할 수 있게 됩니다.`)}>{user.role === 'executive' ? '담당교사로 변경' : '임원으로 변경'}</button><button className={user.active ? 'danger-button' : ''} disabled={busy} onClick={() => void run('admin-manage-user', { operation: 'set-active', profileId: user.id, active: !user.active }, `${user.name} 계정을 ${user.active ? '비활성화' : '다시 활성화'}할까요?`)}>{user.active ? '비활성화' : '활성화'}</button></div></article>)}</div>}
 
     {tab === 'students' && <div className="management-list"><div className="management-list-header"><h2>학생 상태와 크루 이동</h2><input aria-label="학생 이름 검색" placeholder="학생 이름 검색" value={studentSearch} onChange={(event) => setStudentSearch(event.target.value)} /></div>{visibleMemberships.map((member) => <article key={member.id}><div><strong>{member.studentName}</strong><small>{member.crewName} · {membershipLabel(member.status)}</small></div><div className="management-actions"><button onClick={() => setRegistry({ crewId: member.crewId, crewName: member.crewName, student: { membershipId: member.id, name: member.studentName } })}>교적부</button><select aria-label={`${member.studentName} 상태`} value={member.status} onChange={(event) => void run('admin-manage-student', { operation: 'status', membershipId: member.id, status: event.target.value }, event.target.value === 'left' ? `${member.studentName} 학생을 퇴실 처리할까요?` : undefined)}><option value="active">활동</option><option value="long_absence">장기결석</option><option value="left">퇴실</option></select><select aria-label={`${member.studentName} 이동할 크루`} value={moveTargets[member.id] ?? ''} onChange={(event) => setMoveTargets({ ...moveTargets, [member.id]: event.target.value })}><option value="">이동할 크루</option>{activeCrews.filter((crew) => crew.id !== member.crewId).map((crew) => <option key={crew.id} value={crew.id}>{crew.name}</option>)}</select><button disabled={busy || !moveTargets[member.id]} onClick={() => void run('admin-manage-student', { operation: 'move', membershipId: member.id, targetCrewId: moveTargets[member.id] }, `${member.studentName} 학생을 선택한 크루로 이동할까요?`)}>크루 이동</button></div></article>)}{!visibleMemberships.length && <p className="empty-result">해당 학생이 없습니다.</p>}</div>}
     {registry && <StudentRegistryDialog crewId={registry.crewId} crewName={registry.crewName} student={registry.student}

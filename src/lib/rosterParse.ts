@@ -6,7 +6,7 @@ type Header = { name: number; crew: number; currentCrew: boolean; teacher: numbe
 export const textValue = (value: unknown) => value == null ? '' : String(value).normalize('NFC').trim().replace(/\s+/g, ' ')
 const key = (value: string) => value.replace(/\s+/g, '').toLocaleLowerCase('ko-KR')
 const personName = (value: string) => /^[\p{L}][\p{L}\p{N} .·()-]{0,29}$/u.test(value)
-const executiveRoles = new Set(['임원', '임원교사', '전도사', '목사', '간사', '부장', '부감', '총무', '총무/마하나임', 'executive'])
+const executiveRoles = new Set(['임원', '임원교사', '전도사', '목사', '간사', '부장', '부감', '총무', '회계', '서기', '총무/마하나임', 'executive'])
 const teacherRoles = new Set(['교사', '담당교사', '크루교사', '보조교사', '교사/보조교사', '마하나임', 'teacher'])
 
 export function rosterHeader(row: string[]): Header | null {

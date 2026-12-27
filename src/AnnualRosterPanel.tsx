@@ -86,8 +86,8 @@ export function AnnualRosterPanel() {
           <table><thead><tr><th>크루</th><th>담당교사 확인</th><th>학생</th></tr></thead><tbody>{crews.map((crew, index) => <tr key={crew.name}><th scope="row">{crew.name}</th>
             <td><select aria-label={crew.name + ' 담당교사'} disabled={!!busy} value={crew.teacherName} onChange={(event) => { const teacherName = event.target.value; setCrews((all) => all.map((item, position) => position === index ? { ...item, teacherName } : item)); clearReview() }}>
               <option value="">선택</option>
-              {crew.teacherName && !staff.some((teacher) => teacher.name === crew.teacherName && teacher.role === 'teacher') && <option value={crew.teacherName}>{crew.teacherName} (확인 필요)</option>}
-              {staff.filter((teacher) => teacher.role === 'teacher').map((teacher) => <option key={teacher.name}>{teacher.name}</option>)}
+              {crew.teacherName && !staff.some((teacher) => teacher.name === crew.teacherName) && <option value={crew.teacherName}>{crew.teacherName} (확인 필요)</option>}
+              {staff.map((teacher) => <option key={teacher.name}>{teacher.name}</option>)}
             </select></td><td>{crew.students.length}명</td></tr>)}</tbody></table>
         </details>}
         <button className="primary-button" disabled={!!busy || !studentCount || !staff.length || !!issues.length}>변경 미리보기</button>
