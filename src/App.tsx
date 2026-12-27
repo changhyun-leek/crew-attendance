@@ -12,7 +12,7 @@ import {
   ListPlus,
   LogOut,
   Megaphone,
-  Menu,
+  Menu, Move,
   MessageSquare,
   RefreshCw,
   Search,
@@ -32,6 +32,7 @@ import { PwaInstallControl, PwaUpdateNotice } from './PwaInstall'
 import { ThemeControl } from './Theme'
 import { AttendanceReminderPanel, TeacherNotificationControl } from './PushNotifications'
 import { isAndroidApp, notifyAndroidUpdateIdle } from './lib/platform'
+import { RosterBoard } from './RosterBoard'
 import { RosterPanel } from './RosterPanel'
 import { StudentRegistryDialog } from './StudentRegistryDialog'
 import type {
@@ -568,7 +569,7 @@ function StudentDetailsDialog({ member, fields, assistantMode, onClose, onSave }
   </form></div>
 }
 
-type AdminTab = 'overview' | 'records' | 'notices' | 'feedback' | 'crews' | 'teachers' | 'students' | 'events' | 'annual'
+type AdminTab = 'overview' | 'records' | 'notices' | 'feedback' | 'crews' | 'teachers' | 'students' | 'events' | 'annual' | 'board'
 function ExecutiveDashboard({ profile, onOpenCrew, onLogout, updateNotice }: { profile: AuthenticatedProfile; onOpenCrew?: () => void; onLogout: () => void; updateNotice: ReactNode }) {
   const [tab, setTab] = useState<AdminTab>('overview')
   const [mobileNav, setMobileNav] = useState(false)
@@ -643,7 +644,7 @@ function ExecutiveDashboard({ profile, onOpenCrew, onLogout, updateNotice }: { p
 
   const navGroups = [
     { title: '출석', items: [['overview', '전체 현황', LayoutDashboard], ['records', '출석 기록', BarChart3], ['events', '변경 이력', History]] },
-    { title: '명단', items: [['annual', '명단 교체', FileSpreadsheet], ['crews', '크루 관리', Users], ['teachers', '교사 관리', UserCog], ['students', '학생 관리', UserPlus]] },
+    { title: '명단', items: [['board', '명단 편집', Move], ['annual', '명단 교체', FileSpreadsheet], ['crews', '크루 관리', Users], ['teachers', '교사 관리', UserCog], ['students', '학생 관리', UserPlus]] },
     { title: '소통', items: [['notices', '공지·임시 항목', Megaphone], ['feedback', '오류·개선 의견', MessageSquare]] },
   ] as const
   const nav = navGroups.flatMap((group) => [...group.items])
@@ -678,6 +679,7 @@ function ExecutiveDashboard({ profile, onOpenCrew, onLogout, updateNotice }: { p
         {tab === 'overview' && <AttendanceReminderPanel date={thisWeekSunday()} />}
       </>}
       {(tab === 'crews' || tab === 'teachers' || tab === 'students') && <AdminManagement tab={tab} onDone={() => { setNotice('저장했습니다.'); void load() }} />}
+      {tab === 'board' && <RosterBoard myId={profile.id} />}
       {tab === 'annual' && <RosterPanel />}
       {(tab === 'notices' || tab === 'feedback') && <ExecutiveWorkspace tab={tab} onNotice={setNotice} />}
       {tab === 'events' && <EventHistory rows={eventRows} loading={eventsLoading} error={eventsError} onRetry={loadEvents} />}

@@ -1,6 +1,6 @@
 import { createClient, FunctionsFetchError, FunctionsHttpError } from '@supabase/supabase-js'
 import type {
-  RosterHistoryItem, RosterInput, RosterPreview, RosterState, StudentRegistry, StudentRegistryRow,
+  BoardState, RosterEdit, RosterHistoryItem, RosterInput, RosterPreview, StudentRegistry, StudentRegistryRow,
   AttendanceExportRow,
   AttendanceEventRow,
   AttendanceSnapshot,
@@ -19,6 +19,7 @@ import type {
   ReminderSendResult,
 } from '../types'
 import { planRoster } from '../../supabase/functions/crew-api/rosterPlan'
+import { applyPlan, planEdit } from '../../supabase/functions/crew-api/rosterEdit'
 import { demoCards, demoEvents, demoExecutive, demoRosterState, demoRows, demoSnapshot, demoSummary } from './mock'
 
 export const isDemoMode = new URLSearchParams(window.location.search).get('demo') === '1'
@@ -49,6 +50,11 @@ async function invoke<T>(action: string, body: Record<string, unknown> = {}): Pr
   if (data?.error) throw new Error(data.error)
   return data as T
 }
+
+// 연습 화면의 명단. 새로 고치면 처음으로 돌아간다.
+let demoBoard: BoardState | null = null
+const demoSteps: Array<{ id: string; label: string; at: string; before: BoardState }> = []
+const demoState = () => demoBoard ??= { ...demoRosterState(), left: [] }
 
 export const api = {
   async findLoginCards(name: string, role: 'teacher' | 'executive'): Promise<CrewLoginCard[]> {
@@ -202,12 +208,22 @@ export const api = {
     return invoke('admin-registry-export')
   },
 
-  async rosterState(): Promise<RosterState> {
-    return isDemoMode ? demoRosterState() : invoke('admin-roster-state')
+  async rosterState(): Promise<BoardState> {
+    return isDemoMode ? demoState() : invoke('admin-roster-state')
+  },
+
+  async rosterEdit(edit: RosterEdit): Promise<{ changeId: string; label: string; state: BoardState }> {
+    if (!isDemoMode) return invoke('admin-roster-edit', { edit })
+    const before = demoState()
+    const { plan, label } = planEdit(edit, before, 'executive-1', () => crypto.randomUUID())
+    demoBoard = applyPlan(before, plan, () => crypto.randomUUID())
+    const id = crypto.randomUUID()
+    demoSteps.push({ id, label, at: new Date().toISOString(), before })
+    return { changeId: id, label, state: demoBoard }
   },
 
   async rosterPreview(input: RosterInput): Promise<RosterPreview> {
-    if (isDemoMode) return { revision: 'demo', changes: planRoster(input, demoRosterState(), 'executive-1', () => crypto.randomUUID()).changes }
+    if (isDemoMode) return { revision: 'demo', changes: planRoster(input, demoState(), 'executive-1', () => crypto.randomUUID()).changes }
     return invoke('admin-roster-preview', { ...input })
   },
 
@@ -216,11 +232,12 @@ export const api = {
   },
 
   async rosterHistory(): Promise<RosterHistoryItem[]> {
-    return isDemoMode ? [] : invoke('admin-roster-history')
+    return isDemoMode ? demoSteps.map((step) => ({ id: step.id, appliedAt: step.at, appliedBy: '연습', undone: false, summary: { label: step.label } })).reverse() : invoke('admin-roster-history')
   },
 
   async rosterUndo(changeId: string): Promise<void> {
     if (!isDemoMode) await invoke('admin-roster-undo', { changeId })
+    else demoBoard = demoSteps.pop()?.before ?? null
   },
 
   async setMembershipStatus(membershipId: string, status: MembershipStatus): Promise<void> {

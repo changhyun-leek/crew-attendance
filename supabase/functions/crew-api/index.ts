@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.5
 // @ts-types="npm:@types/web-push@3.6.4"
 import webpush from 'npm:web-push@3.6.7'
 import { planRoster, type RosterInput, type RosterState } from './rosterPlan.ts'
+import { planEdit, type BoardState, type RosterEdit } from './rosterEdit.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const PUBLISHABLE_KEY = Deno.env.get('SUPABASE_PUBLISHABLE_KEY') ?? Deno.env.get('SUPABASE_ANON_KEY')!
@@ -914,6 +915,23 @@ function rosterDbError(error: { code?: string; message: string }): Error {
   return new Error(error.code === 'P0001' ? error.message : '명단을 저장하지 못했습니다. 바뀐 내용은 없습니다. 잠시 후 다시 시도해주세요.')
 }
 
+async function readBoardState(): Promise<BoardState> {
+  const [state, { data: left, error }] = await Promise.all([readRosterState(), admin.rpc('roster_left_students')])
+  if (error) throw new Error('현재 명단을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.')
+  return { ...state, left }
+}
+
+async function editRoster(req: Request, body: Json) {
+  const actor = await requireExecutive(req)
+  const state = await readBoardState()
+  const raw = body.edit && typeof body.edit === 'object' ? body.edit as Json : {}
+  const edit = { ...raw, ...('name' in raw ? { name: cleanName(raw.name) } : {}) } as RosterEdit
+  const { plan, label } = planEdit(edit, state, actor.id, () => crypto.randomUUID())
+  const { data: changeId, error } = await admin.rpc('apply_roster_plan', { actor_id: actor.id, expected_revision: state.revision, plan, summary: { label } })
+  if (error) throw rosterDbError(error)
+  return { changeId, label, state: await readBoardState() }
+}
+
 async function replaceRoster(req: Request, body: Json, apply = false) {
   const actor = await requireExecutive(req)
   const input = rosterInput(body)
@@ -1436,7 +1454,8 @@ async function handleRequest(req: Request) {
       'admin-create-custom-field': () => createCustomField(req, body),
       'admin-create-user': () => createUser(req, body),
       'admin-import-roster': () => importRoster(req, body),
-      'admin-roster-state': async () => { await requireExecutive(req); return readRosterState() },
+      'admin-roster-state': async () => { await requireExecutive(req); return readBoardState() },
+      'admin-roster-edit': () => editRoster(req, body),
       'admin-roster-preview': () => replaceRoster(req, body),
       'admin-roster-apply': () => replaceRoster(req, body, true),
       'admin-roster-history': () => rosterHistory(req),
