@@ -9,9 +9,9 @@ const state: RosterState = {
   revision: 'r',
   staff: [{ id: 'e', name: '이임원', role: 'executive', active: true }, { id: 'admin', name: '임원 관리자', role: 'executive', active: true },
     { id: 'a', name: '박하나', role: 'teacher', active: true }, { id: 'b', name: '최두리', role: 'teacher', active: true }, { id: 'x', name: '정옛날', role: 'teacher', active: false }],
-  crews: [{ id: 'c1', name: '박하나크루', year: 2026, active: true }, { id: 'c2', name: '최두리크루', year: 2026, active: true }, { id: 'n', name: '새가족', year: 2026, active: true }],
+  crews: [{ id: 'c1', name: '박하나크루', year: 2026, active: true }, { id: 'c2', name: '최두리크루', year: 2026, active: true }, { id: 'c3', name: '빈담당크루', year: 2026, active: true }, { id: 'n', name: '새가족', year: 2026, active: true }],
   assignments: [{ crewId: 'c1', profileId: 'a', primary: true }, { crewId: 'c2', profileId: 'b', primary: true }],
-  students: [{ id: 'm1', studentId: 's1', crewId: 'c1', name: '김같음', status: 'active' }, { id: 'm2', studentId: 's2', crewId: 'c2', name: '김같음', status: 'long_absence' },
+  students: [{ id: 'm5', studentId: 's5', crewId: 'c3', name: '담당없음', status: 'active' }, { id: 'm1', studentId: 's1', crewId: 'c1', name: '김같음', status: 'active' }, { id: 'm2', studentId: 's2', crewId: 'c2', name: '김같음', status: 'long_absence' },
     { id: 'm3', studentId: 's3', crewId: 'c1', name: '고졸업', status: 'active' }, { id: 'm4', studentId: 's4', crewId: 'n', name: '한손님', status: 'active' }],
 }
 let id = 0
@@ -43,8 +43,9 @@ describe('명단 비교', () => {
       { name: '최두리크루', teacherName: '최두리b', assistants: ['이임원'], students: ['김같음', '새학생'], from: { 김같음: '박하나크루' } }] })
     const crewA = next.crews.find((crew) => crew.name === '박하나크루')!.id
     expect(next.moves.find((move) => move.id === 'm2')?.crewId).toBe(crewA)
-    expect(next.leaves).toEqual(['m3'])
-    expect(next.endCrews).toEqual(['c1', 'c2', 'n'])
+    expect(next.leaves).toEqual(['m5', 'm3'])
+    expect(next.endCrews).toEqual(['c1', 'c2', 'c3', 'n'])
+    expect(changes.crewsEnded).not.toContain('새가족')
     expect(changes).toMatchObject({ newYear: true, total: 4, studentsAdded: [{ name: '새학생', crew: '최두리크루' }] })
     expect(next.assignments.filter((item) => !item.primary)).toHaveLength(1)
   })

@@ -129,7 +129,6 @@ export function planRoster(input: RosterInput, state: RosterState, actorId: stri
     const target = { id: old?.id ?? newId(), name: old?.name ?? crew.name, year }
     if (plan.crews.some((item) => item.id === target.id) || plan.crews.some((item) => nameKey(item.name) === nameKey(target.name))) throw new Error(crew.name + '가 명단에 두 번 나옵니다.')
     plan.crews.push(target)
-    if (!crew.teacherName && !isNewcomers(crew.name)) throw new Error(crew.name + '의 담당교사를 선택해주세요.')
     const people = [crew.teacherName, ...(crew.assistants ?? [])].filter(Boolean).map((name) => {
       const person = findPerson(activeStaff, name)
       if (!person) throw new Error(`${crew.name}의 ${name} 선생님을 찾지 못했습니다.`)
@@ -144,7 +143,10 @@ export function planRoster(input: RosterInput, state: RosterState, actorId: stri
     return target
   })
   const targetIds = new Set(targets.map((crew) => crew.id))
-  for (const crew of activeCrews) if (!targetIds.has(crew.id)) { plan.endCrews.push(crew.id); changes.crewsEnded.push(crew.name) }
+  for (const crew of activeCrews) if (!targetIds.has(crew.id)) {
+    plan.endCrews.push(crew.id)
+    if (!isNewcomers(crew.name)) changes.crewsEnded.push(crew.name)
+  }
 
   // 3. 학생: 이름으로 잇고, 동명이인은 기존 크루로 구분한다.
   type Incoming = { name: string; from: string; index: number; sort: number; match?: RosterState['students'][number] }
