@@ -7,10 +7,11 @@ import { parseStaffText } from './lib/rosterSections'
 import type { AnnualCrew, RosterChanges, RosterHistoryItem, RosterInput, RosterPreview, RosterState } from './types'
 
 type Staff = NonNullable<RosterInput['staff']>
-const message = (reason: unknown, fallback: string) => reason instanceof Error ? reason.message : fallback
+export const message = (reason: unknown, fallback: string) => reason instanceof Error ? reason.message : fallback
 const when = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 
-function summaryText(changes: RosterChanges) {
+export function summaryText(changes: RosterChanges | { label: string }): string {
+  if ('label' in changes) return changes.label
   const parts = [
     changes.staffAdded.length && `교사 추가 ${changes.staffAdded.length}`, changes.staffRemoved.length && `교사 제외 ${changes.staffRemoved.length}`,
     changes.roleChanges.length && `역할 변경 ${changes.roleChanges.length}`, changes.crews.filter((crew) => crew.isNew).length && (changes.newYear ? `${changes.year}년 크루 ${changes.crews.length}개로 전체 교체` : `새 크루 ${changes.crews.filter((crew) => crew.isNew).length}`),
@@ -151,7 +152,7 @@ export function RosterPanel() {
         <button type="button" className="secondary-button" disabled={!!busy || !state || !text.trim()} onClick={() => void readText()}>이 글로 비교하기</button>
       </details>
       <details className="roster-check"><summary>몇 명만 고치고 싶을 때</summary>
-        <p>지금 명단을 엑셀로 받아 고친 뒤 위에 다시 넣으세요. 한두 명이면 왼쪽 메뉴의 학생 관리나 교사 관리에서 고치는 편이 빠릅니다.</p>
+        <p>지금 명단을 엑셀로 받아 고친 뒤 위에 다시 넣으세요. 한두 명이면 <strong>명단 편집</strong>에서 끌어 옮기는 편이 빠릅니다.</p>
         <button type="button" className="secondary-button" disabled={!state} onClick={() => void download()}><Download /> 지금 명단 엑셀로 받기</button>
       </details>
     </div>}
@@ -200,7 +201,7 @@ export function RosterPanel() {
       </div>
     </div>}
 
-    {!!history.length && <div className="management-list"><h2>최근 명단 교체</h2>{history.map((item) => <article key={item.id} className={item.undone ? 'inactive' : ''}>
+    {!!history.length && <div className="management-list"><h2>최근에 바꾼 기록</h2>{history.map((item) => <article key={item.id} className={item.undone ? 'inactive' : ''}>
       <div><strong>{when(item.appliedAt)}{item.appliedBy && ` · ${item.appliedBy}`}</strong><small>{item.undone ? '되돌림 · ' : ''}{summaryText(item.summary) || '변경 없음'}</small></div>
       {item.id === latest?.id && <div className="management-actions"><button disabled={!!busy} onClick={() => void undo(item)}>되돌리기</button></div>}</article>)}</div>}
   </section>

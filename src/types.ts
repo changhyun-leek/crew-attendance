@@ -210,6 +210,7 @@ export interface AnnualCrew {
 }
 
 export type { RosterChanges, RosterInput, RosterState } from '../supabase/functions/crew-api/rosterPlan'
+export type { BoardState, RosterEdit } from '../supabase/functions/crew-api/rosterEdit'
 
 export interface RosterPreview {
   revision: string
@@ -221,5 +222,6 @@ export interface RosterHistoryItem {
   appliedAt: string
   appliedBy: string
   undone: boolean
-  summary: import('../supabase/functions/crew-api/rosterPlan').RosterChanges
+  // 명단 편집판에서 한 명씩 고친 기록은 label만 있다.
+  summary: import('../supabase/functions/crew-api/rosterPlan').RosterChanges | { label: string }
 }
