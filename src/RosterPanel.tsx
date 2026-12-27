@@ -141,7 +141,7 @@ export function RosterPanel() {
   const latest = history.find((item) => !item.undone)
   const nothing = !!changes && !summaryText(changes)
 
-  const missingTeacher = !!crews?.some((crew) => !crew.teacherName && crew.name !== '새가족')
+  const missingTeacher = crews?.filter((crew) => !crew.teacherName && crew.name !== '새가족').length ?? 0
   return <section className="annual-roster" aria-label="명단 교체">
     <label className="roster-file roster-drop"><Upload /><span>{source ? '다른 명단 파일 넣기' : '명단 파일 넣기'}<small>평소 쓰는 크루 편성표 엑셀을 그대로 넣으세요. 확인 버튼을 누르기 전에는 바뀌지 않습니다.</small></span><input aria-label="명단 파일 넣기" type="file" accept=".pdf,.xlsx,.csv" multiple disabled={!!busy || !state} onChange={(event) => void read(event)} /></label>
     {!source && <div className="roster-other">
@@ -181,8 +181,8 @@ export function RosterPanel() {
         </div>
       </>}
       {!!notes.length && <details className="roster-check"><summary>파일에서 확인해볼 점 {notes.length}건</summary><ul>{notes.map((note, index) => <li key={index}>{note}</li>)}</ul></details>}
-      {crews && !issues.length && <details className="roster-check" key={source + missingTeacher} open={missingTeacher}>
-        <summary>{missingTeacher ? '담당교사를 골라주세요' : '담당교사나 연도 고치기'}</summary>
+      {crews && !issues.length && <details className="roster-check">
+        <summary>{missingTeacher ? `담당교사가 없는 크루 ${missingTeacher}개 · 여기서 고를 수 있습니다` : '담당교사나 연도 고치기'}</summary>
         <label>운영 연도<select aria-label="운영 연도" value={year} disabled={!!busy} onChange={(event) => { const next = Number(event.target.value); setYear(next); void makePreview({ year: next, staff, crews }) }}>
           {[...new Set([year, currentYear, currentYear + 1])].sort().map((value) => <option key={value} value={value}>{value}년</option>)}</select></label>
         <table><thead><tr><th>크루</th><th>담당교사</th><th>학생</th></tr></thead><tbody>{crews.map((crew, index) => <tr key={crew.name}><th scope="row">{crew.name}</th>
