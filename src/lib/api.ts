@@ -60,25 +60,12 @@ export const api = {
     return invoke<CrewLoginCard[]>('list-login-teachers', { role })
   },
 
-  async teacherLogin(teacherId: string, pin: string): Promise<AuthenticatedProfile> {
+  async enter(teacherId: string): Promise<AuthenticatedProfile> {
     if (isDemoMode) {
-      if (pin !== '1234') return Promise.reject(new Error('데모 PIN은 1234입니다.'))
       const card = demoCards.find((item) => item.teacherId === teacherId)
       return teacherId === 'executive-1' ? demoExecutive : { id: teacherId, name: card?.teacherName ?? '예시 교사', role: 'teacher', crewId: card?.crewId, crewName: card?.crewName }
     }
-    const result = await invoke<{ accessToken: string; refreshToken: string; profile: AuthenticatedProfile }>('teacher-login', { teacherId, pin })
-    const { error } = await supabase.auth.setSession({ access_token: result.accessToken, refresh_token: result.refreshToken })
-    if (error) throw error
-    localStorage.setItem('crew-login-at', String(Date.now()))
-    return result.profile
-  },
-
-  async teacherFirstSetup(teacherId: string, phoneLast4: string, pin: string): Promise<AuthenticatedProfile> {
-    if (isDemoMode) {
-      if (phoneLast4 !== '0000') return Promise.reject(new Error('미리보기 본인 확인 번호는 0000입니다.'))
-      return teacherId === 'executive-1' ? demoExecutive : { id: teacherId, name: '김은혜', role: 'teacher', crewId: 'crew-2', crewName: '은혜 크루' }
-    }
-    const result = await invoke<{ accessToken: string; refreshToken: string; profile: AuthenticatedProfile }>('teacher-first-setup', { teacherId, phoneLast4, pin })
+    const result = await invoke<{ accessToken: string; refreshToken: string; profile: AuthenticatedProfile }>('teacher-enter', { teacherId })
     const { error } = await supabase.auth.setSession({ access_token: result.accessToken, refresh_token: result.refreshToken })
     if (error) throw error
     localStorage.setItem('crew-login-at', String(Date.now()))
@@ -86,7 +73,7 @@ export const api = {
   },
 
   async executiveDemoLogin(): Promise<AuthenticatedProfile> {
-    if (!isDemoMode) throw new Error('임원 계정을 선택한 뒤 PIN을 입력해주세요.')
+    if (!isDemoMode) throw new Error('임원 이름을 선택해주세요.')
     return demoExecutive
   },
 
@@ -106,11 +93,6 @@ export const api = {
     sessionStorage.removeItem('assistant-token')
     localStorage.removeItem('crew-login-at')
     await supabase.auth.signOut({ scope: 'local' })
-  },
-
-  async changePin(currentPin: string, newPin: string): Promise<void> {
-    if (isDemoMode) return
-    await invoke('teacher-change-pin', { currentPin, newPin })
   },
 
   async pushConfig(): Promise<PushConfig> {

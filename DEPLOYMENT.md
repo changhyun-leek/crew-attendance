@@ -72,7 +72,7 @@ npx supabase functions deploy crew-api --no-verify-jwt
 1. `npm run check`
 2. 데모 화면과 실제 Supabase 연결 화면 확인
 3. 교사 기기에서 `알림 켜기` 후 임원 화면에서 독려 알림 수신 확인
-4. 새 교사의 `처음 사용` 본인 확인과 PIN 설정, 기존 교사의 PIN 변경·재로그인 확인
+4. 새 교사가 이름을 눌러 바로 들어가는지, 비활성 교사가 목록에 없는지 확인
 5. `교적부 XLSX`를 실제 Excel에서 열어 12개 열, 크루 병합, 빈 개인정보 열 확인
 6. 기존/신규 명단 수와 날짜별 출석 건수 비교
 7. GitHub Actions secret `VITE_SUPABASE_PUBLISHABLE_KEY` 등록
