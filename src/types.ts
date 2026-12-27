@@ -204,32 +204,22 @@ export interface AnnualTeacher {
 export interface AnnualCrew {
   name: string
   teacherName: string
+  assistants?: string[]
   students: string[]
+  from?: Record<string, string>
 }
 
-export interface AnnualRosterInput {
-  year: number
-  staff: AnnualTeacher[]
-  crews: AnnualCrew[]
-}
+export type { RosterChanges, RosterInput, RosterState } from '../supabase/functions/crew-api/rosterPlan'
 
-export interface AnnualRosterPreview {
-  year: number
+export interface RosterPreview {
   revision: string
-  importKey: string
-  staff: Array<{ name: string; role: AnnualTeacher['role']; change: string }>
-  retiringStaff: string[]
-  closingCrews: Array<{ name: string; teacherName: string; year: number }>
-  outgoingStudents: string[]
-  crews: Array<{ name: string; teacherName: string; students: Array<{ name: string; currentCrews: string[] }> }>
-  students: number
+  changes: import('../supabase/functions/crew-api/rosterPlan').RosterChanges
 }
 
-export interface AnnualRosterResult {
-  year: number
-  staff: number
-  crews: number
-  students: number
-  archivedCrews: number
-  alreadyApplied: boolean
+export interface RosterHistoryItem {
+  id: string
+  appliedAt: string
+  appliedBy: string
+  undone: boolean
+  summary: import('../supabase/functions/crew-api/rosterPlan').RosterChanges
 }

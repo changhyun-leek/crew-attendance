@@ -6,7 +6,7 @@
 
 - [운영 웹앱](https://changhyun-leek.github.io/crew-attendance/)
 - [안드로이드 설치본과 기기별 화면 안내](https://changhyun-leek.github.io/crew-attendance/guide/)
-- 임원 PC 화면의 **연간 명단 가져오기**에서 텍스트 PDF, XLSX, CSV 명단을 확인하고 승인합니다.
+- 임원 화면의 **명단 교체**에서 크루 편성표 XLSX, CSV, 텍스트 PDF를 넣어 비교하고 교체합니다. 직전 교체는 되돌릴 수 있습니다.
 - 담당교사는 모바일 출석 화면에서 새가족과 선택 교적부 정보를 입력합니다. 임원은 학생 관리에서 등록 교적부 XLSX를 내보낼 수 있습니다.
 
 ## 실행

@@ -7,7 +7,7 @@ import { buildStudentRegistry } from './registryXlsx'
 describe('연간 명단 CSV', () => {
   it('임원과 교사를 구분하고 CSV의 선행 0을 유지한다', () => {
     const rows = csvRows('\uFEFF구분,이름,크루,담당교사,역할,휴대전화 끝4자리\r\n교사,예시 임원,,,임원,0042\r\n교사,예시 교사,,,담당교사,0007\r\n학생,예시 학생,햇살 크루,예시 교사,,\r\n')
-    expect(parseRoster([{ fileName: 'fixture.csv', tables: [rows] }])).toEqual({
+    expect(parseRoster([{ fileName: 'fixture.csv', tables: [rows] }])).toMatchObject({
       staff: [{ name: '예시 임원', role: 'executive', phoneLast4: '0042' }, { name: '예시 교사', role: 'teacher', phoneLast4: '0007' }],
       crews: [{ name: '햇살 크루', teacherName: '예시 교사', students: ['예시 학생'] }],
       issues: [],
