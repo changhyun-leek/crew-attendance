@@ -13,8 +13,8 @@ const when = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'As
 function summaryText(changes: RosterChanges) {
   const parts = [
     changes.staffAdded.length && `교사 추가 ${changes.staffAdded.length}`, changes.staffRemoved.length && `교사 제외 ${changes.staffRemoved.length}`,
-    changes.roleChanges.length && `역할 변경 ${changes.roleChanges.length}`, changes.crews.filter((crew) => crew.isNew).length && `새 크루 ${changes.crews.filter((crew) => crew.isNew).length}`,
-    changes.crewsEnded.length && `크루 종료 ${changes.crewsEnded.length}`, changes.studentsAdded.length && `학생 추가 ${changes.studentsAdded.length}`,
+    changes.roleChanges.length && `역할 변경 ${changes.roleChanges.length}`, changes.crews.filter((crew) => crew.isNew).length && (changes.newYear ? `${changes.year}년 크루 ${changes.crews.length}개로 전체 교체` : `새 크루 ${changes.crews.filter((crew) => crew.isNew).length}`),
+    !changes.newYear && changes.crewsEnded.length && `없어지는 크루 ${changes.crewsEnded.length}`, changes.studentsAdded.length && `학생 추가 ${changes.studentsAdded.length}`,
     changes.studentsMoved.length && `크루 이동 ${changes.studentsMoved.length}`, changes.studentsLeft.length && `학생 제외 ${changes.studentsLeft.length}`,
   ].filter(Boolean)
   return parts.join(' · ')
@@ -177,7 +177,8 @@ export function RosterPanel() {
           <ChangeList open title="빠지는 학생" items={changes.studentsLeft.map((item) => `${item.name}(${item.crew})`)} />
           <ChangeList title="새로 들어오는 학생" items={changes.studentsAdded.map((item) => `${item.name}(${item.crew})`)} />
           <ChangeList title="크루를 옮기는 학생" items={changes.studentsMoved.map((item) => `${item.name} ${item.from} → ${item.to}`)} />
-          {!!changes.crewsEnded.length && <details><summary>{changes.newYear ? '마치는 지난해 크루' : '없어지는 크루'} {changes.crewsEnded.length}개</summary><p>{changes.crewsEnded.join(', ')}</p></details>}
+          {/* 새해 명단은 크루 전체가 바뀌므로 지난 크루를 따로 알리지 않는다. */}
+          {!changes.newYear && !!changes.crewsEnded.length && <details open><summary>없어지는 크루 {changes.crewsEnded.length}개</summary><p>{changes.crewsEnded.join(', ')}</p></details>}
         </div>
       </>}
       {!!notes.length && <details className="roster-check"><summary>파일에서 확인해볼 점 {notes.length}건</summary><ul>{notes.map((note, index) => <li key={index}>{note}</li>)}</ul></details>}
