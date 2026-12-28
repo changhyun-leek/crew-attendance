@@ -677,6 +677,49 @@ async function exportStudentRegistry(req: Request) {
 }
 
 
+function attendanceDate(value: unknown): string {
+  const date = String(value ?? '')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) throw new Error('출석 날짜가 올바르지 않습니다.')
+  return date
+}
+
+// 모든 크루의 출석을 한 번에 읽는다. 읽기만 할 때는 출석부를 만들지 않는다.
+async function allAttendance(req: Request, body: Json) {
+  await requireExecutive(req)
+  const date = attendanceDate(body.date)
+  const [crews, assignments, memberships, sessions] = await Promise.all([
+    admin.from('crews').select('id,name').eq('active', true),
+    admin.from('crew_assignments').select('crew_id,is_primary,profiles!inner(display_name,active)').is('ends_on', null).eq('profiles.active', true).order('is_primary', { ascending: false }),
+    admin.from('crew_memberships').select('id,crew_id,students!inner(display_name),crews!inner(active)').eq('crews.active', true).eq('status', 'active').lte('joined_on', date).order('sort_order').order('id'),
+    admin.from('attendance_sessions').select('crew_id,attendance_records(membership_id,status,actor_type,profiles(display_name),assistant_sessions(display_name))').eq('attendance_date', date),
+  ])
+  const error = crews.error ?? assignments.error ?? memberships.error ?? sessions.error
+  if (error) throw error
+  const records = new Map((sessions.data ?? []).flatMap((session: any) => session.attendance_records.map((record: any) => [record.membership_id, record] as const)))
+  return (crews.data ?? []).sort((a: any, b: any) => a.name.localeCompare(b.name, 'ko')).map((crew: any) => ({
+    crewId: crew.id,
+    crewName: crew.name,
+    teachers: (assignments.data ?? []).filter((item: any) => item.crew_id === crew.id).map((item: any) => item.profiles.display_name),
+    members: (memberships.data ?? []).filter((item: any) => item.crew_id === crew.id).map((item: any) => {
+      const record: any = records.get(item.id)
+      return { membershipId: item.id, name: item.students.display_name, status: record?.status ?? 'unchecked', actorName: record?.profiles?.display_name ?? record?.assistant_sessions?.display_name ?? '' }
+    }),
+  }))
+}
+
+async function markAllAttendance(req: Request, body: Json) {
+  const profile = await requireExecutive(req)
+  const date = attendanceDate(body.date)
+  const status = String(body.status)
+  if (!['unchecked', 'present', 'absent'].includes(status)) throw new Error('출석 상태가 올바르지 않습니다.')
+  const membershipIds = bulkMembershipIds(body.membershipIds)
+  const { data: crew, error: crewError } = await admin.from('crews').select('id').eq('id', String(body.crewId ?? '')).eq('active', true).maybeSingle()
+  if (crewError || !crew) throw new Error('그사이 크루가 바뀌었습니다. 화면을 새로 열어주세요.')
+  const { data: sessionId, error } = await admin.rpc('ensure_attendance_session', { target_crew: crew.id, target_date: date })
+  if (error) throw error
+  return markRecords({ sessionId, membershipIds, status: status as any, actorType: profile.role, actorName: profile.display_name, actorProfileId: profile.id })
+}
+
 async function setMembershipStatus(req: Request, body: Json) {
   const profile = await currentProfile(req)
   const status = String(body.status)
@@ -1445,6 +1488,8 @@ async function handleRequest(req: Request) {
       'set-membership-status': () => setMembershipStatus(req, body),
       'dashboard': () => dashboard(req, body),
       'attendance-events': () => attendanceEvents(req, body),
+      'admin-all-attendance': () => allAttendance(req, body),
+      'admin-mark-all-attendance': () => markAllAttendance(req, body),
       'admin-workspace': () => adminWorkspace(req),
       'admin-reminder-status': () => reminderStatus(req, body),
       'admin-send-attendance-reminder': () => sendAttendanceReminder(req, body),

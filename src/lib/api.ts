@@ -1,6 +1,6 @@
 import { createClient, FunctionsFetchError, FunctionsHttpError } from '@supabase/supabase-js'
 import type {
-  BoardState, RosterEdit, RosterHistoryItem, RosterInput, RosterPreview, StudentRegistry, StudentRegistryRow,
+  AllAttendanceCrew, BoardState, RosterEdit, RosterHistoryItem, RosterInput, RosterPreview, StudentRegistry, StudentRegistryRow,
   AttendanceExportRow,
   AttendanceEventRow,
   AttendanceSnapshot,
@@ -54,6 +54,7 @@ async function invoke<T>(action: string, body: Record<string, unknown> = {}): Pr
 // 연습 화면의 명단. 새로 고치면 처음으로 돌아간다.
 let demoBoard: BoardState | null = null
 const demoSteps: Array<{ id: string; label: string; at: string; before: BoardState }> = []
+const demoMarks = new Map<string, AttendanceStatus>()
 const demoState = () => demoBoard ??= { ...demoRosterState(), left: [] }
 
 export const api = {
@@ -177,6 +178,24 @@ export const api = {
       }
     }
     return failed
+  },
+
+  async allAttendance(date: string): Promise<AllAttendanceCrew[]> {
+    if (!isDemoMode) return invoke('admin-all-attendance', { date })
+    const state = demoState()
+    return state.crews.filter((crew) => crew.active).map((crew) => ({
+      crewId: crew.id, crewName: crew.name,
+      teachers: state.assignments.filter((item) => item.crewId === crew.id).map((item) => state.staff.find((person) => person.id === item.profileId)?.name ?? ''),
+      members: state.students.filter((student) => student.crewId === crew.id && student.status === 'active')
+        .map((student) => { const status = demoMarks.get(date + student.id) ?? 'unchecked'; return { membershipId: student.id, name: student.name, status, actorName: status === 'unchecked' ? '' : demoExecutive.name } }),
+    }))
+  },
+
+  // 저장하지 못한 학생의 membershipId를 돌려준다.
+  async markAll(date: string, crewId: string, membershipIds: string[], status: AttendanceStatus): Promise<string[]> {
+    if (isDemoMode) { for (const id of membershipIds) demoMarks.set(date + id, status); return [] }
+    const { saved } = await invoke<{ saved: string[] }>('admin-mark-all-attendance', { date, crewId, membershipIds, status })
+    return membershipIds.filter((id) => !saved.includes(id))
   },
 
   async updateAttendanceDetails(sessionId: string, membershipId: string, details: { absenceReason: string; contactStatus: ContactStatus; specialNote?: string; customResponses: Record<string, string> }, assistant = false): Promise<AttendanceSnapshot> {

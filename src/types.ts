@@ -110,6 +110,13 @@ export interface AttendanceSnapshot {
   customFields: CustomField[]
 }
 
+export interface AllAttendanceCrew {
+  crewId: string
+  crewName: string
+  teachers: string[]
+  members: Array<{ membershipId: string; name: string; status: AttendanceStatus; actorName: string }>
+}
+
 export interface AuthenticatedProfile {
   id: string
   name: string
