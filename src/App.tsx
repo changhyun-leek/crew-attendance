@@ -32,6 +32,7 @@ import { PwaInstallControl, PwaUpdateNotice } from './PwaInstall'
 import { ThemeControl } from './Theme'
 import { AttendanceReminderPanel, TeacherNotificationControl } from './PushNotifications'
 import { isAndroidApp, notifyAndroidUpdateIdle } from './lib/platform'
+import { AllAttendance } from './AllAttendance'
 import { RosterBoard } from './RosterBoard'
 import { RosterPanel } from './RosterPanel'
 import { StudentRegistryDialog } from './StudentRegistryDialog'
@@ -569,7 +570,7 @@ function StudentDetailsDialog({ member, fields, assistantMode, onClose, onSave }
   </form></div>
 }
 
-type AdminTab = 'overview' | 'records' | 'notices' | 'feedback' | 'crews' | 'teachers' | 'students' | 'events' | 'annual' | 'board'
+type AdminTab = 'overview' | 'records' | 'notices' | 'feedback' | 'crews' | 'teachers' | 'students' | 'events' | 'annual' | 'board' | 'check'
 function ExecutiveDashboard({ profile, onOpenCrew, onLogout, updateNotice }: { profile: AuthenticatedProfile; onOpenCrew?: () => void; onLogout: () => void; updateNotice: ReactNode }) {
   const [tab, setTab] = useState<AdminTab>('overview')
   const [mobileNav, setMobileNav] = useState(false)
@@ -643,7 +644,7 @@ function ExecutiveDashboard({ profile, onOpenCrew, onLogout, updateNotice }: { p
   }
 
   const navGroups = [
-    { title: '출석', items: [['overview', '전체 현황', LayoutDashboard], ['records', '출석 기록', BarChart3], ['events', '변경 이력', History]] },
+    { title: '출석', items: [['check', '전체 출석체크', Check], ['overview', '전체 현황', LayoutDashboard], ['records', '출석 기록', BarChart3], ['events', '변경 이력', History]] },
     { title: '명단', items: [['board', '명단 편집', Move], ['annual', '명단 교체', FileSpreadsheet], ['crews', '크루 관리', Users], ['teachers', '교사 관리', UserCog], ['students', '학생 관리', UserPlus]] },
     { title: '소통', items: [['notices', '공지·임시 항목', Megaphone], ['feedback', '오류·개선 의견', MessageSquare]] },
   ] as const
@@ -663,6 +664,7 @@ function ExecutiveDashboard({ profile, onOpenCrew, onLogout, updateNotice }: { p
       <header className="dashboard-header"><button className="mobile-menu" onClick={() => setMobileNav(!mobileNav)} aria-label="메뉴"><Menu /></button><h1>{nav.find(([id]) => id === tab)?.[1]}</h1>{(tab === 'overview' || tab === 'records') && <div className="export-buttons"><button onClick={txt}><Download />TXT</button><button onClick={csv}><Download />CSV</button><button onClick={() => void xlsx()}><Download />출석 XLSX</button></div>}</header>
       {updateNotice}
       {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="닫기"><X /></button></div>}
+      {tab === 'overview' && <button className="primary-button all-entry" onClick={() => setTab('check')}><Check />전체 크루 출석체크</button>}
       {(tab === 'overview' || tab === 'records') && <>
         <section className="filter-bar" aria-label="출석 조회 조건">
           <label>시작일<input type="date" value={filters.from} onChange={(event) => setFilters({ ...filters, from: event.target.value })} /></label>
@@ -679,6 +681,7 @@ function ExecutiveDashboard({ profile, onOpenCrew, onLogout, updateNotice }: { p
         {tab === 'overview' && <AttendanceReminderPanel date={thisWeekSunday()} />}
       </>}
       {(tab === 'crews' || tab === 'teachers' || tab === 'students') && <AdminManagement tab={tab} onDone={() => { setNotice('저장했습니다.'); void load() }} />}
+      {tab === 'check' && <AllAttendance actorName={profile.name} onLeave={() => void load()} />}
       {tab === 'board' && <RosterBoard myId={profile.id} />}
       {tab === 'annual' && <RosterPanel />}
       {(tab === 'notices' || tab === 'feedback') && <ExecutiveWorkspace tab={tab} onNotice={setNotice} />}
