@@ -781,7 +781,7 @@ function AdminManagement({ tab, onDone }: { tab: 'crews' | 'teachers' | 'student
         <button className="secondary-button" onClick={() => void downloadRegisteredStudents()} disabled={busy}><Download /> 등록 교적부 XLSX</button>
         <small>학생·보호자 연락처가 포함될 수 있습니다.</small>
       </div>}
-      <div className="management-intro"><h2>{tab === 'crews' ? '새 크루 만들기' : tab === 'teachers' ? '교사·임원 등록' : '학생 등록'}</h2><p>이름을 보고 선택할 수 있도록 구성했습니다. 기존 기록은 삭제하지 않습니다.</p></div>
+      <div className="management-intro"><h2>{tab === 'crews' ? '새 크루 만들기' : tab === 'teachers' ? '교사·임원 등록' : '학생 등록'}</h2><p>여러 명을 옮기거나 빼려면 명단 편집이 더 편합니다.</p></div>
       <form className="admin-form" onSubmit={submit}>
         {tab !== 'students' && <label>{tab === 'crews' ? '크루명' : '교사 이름'}<input required maxLength={30} value={name} onChange={(event) => setName(event.target.value)} /></label>}
         <label>{tab === 'crews' ? '운영 연도' : tab === 'teachers' ? '역할' : '소속 크루'}

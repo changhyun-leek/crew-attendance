@@ -142,7 +142,7 @@ export function RosterBoard({ myId }: { myId: string }) {
       <button className="secondary-button" disabled={busy} onClick={() => open({ type: 'crew' })}><Plus /> 크루</button>
       <button className="secondary-button" disabled={busy || !latest} onClick={() => void undo()}><Undo2 /> 되돌리기</button>
     </div>
-    <p className="board-help">이름을 끌어서 다른 크루에 놓으세요. 휴대폰에서는 이름을 꾹 누른 채 끌거나, 한 번 눌러 옮길 크루를 고르면 됩니다. 바꾸면 바로 저장됩니다.</p>
+    <p className="board-help"><span className="mouse">이름을 끌어 다른 크루에 놓으면 바로 저장됩니다.</span><span className="touch">이름을 누르고 옮길 크루를 고르세요. 꾹 눌러 끌어도 됩니다. 바로 저장됩니다.</span></p>
     {query && !state.students.some((item) => matches(item.name)) && !people.some((item) => matches(item.name)) && <p role="status">‘{search.trim()}’ 이름이 지금 명단에 없습니다.</p>}
     {!dialog && problem}
     {(busy || notice) && <div className="board-toast" role="status"><span>{busy ? '저장 중…' : notice}</span>{!busy && latest && !notice.startsWith('되돌렸') && <button onClick={() => void undo()}>되돌리기</button>}</div>}
@@ -151,7 +151,7 @@ export function RosterBoard({ myId }: { myId: string }) {
       {!!noTeacher.length && <li>담당 선생님이 없는 크루: {noTeacher.map((crew) => <a key={crew.id} href={'#crew-' + crew.id} onClick={(event) => { event.preventDefault(); document.getElementById('crew-' + crew.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }}>{crew.name}</a>)}</li>}
       {!!idle.length && <li>크루가 없는 선생님 {idle.length}명: {idle.map((item) => item.name).join(', ')}</li>}
       {!!sameNames.length && <li>이름이 같은 학생: {sameNames.join(', ')}. 이름 뒤에 a, b를 붙이면 헷갈리지 않습니다.</li>}
-      {executives.length < 2 && <li>임원이 {executives.length}명뿐입니다. 두 명 이상 두면 한 분이 안 계셔도 명단을 고칠 수 있습니다.</li>}
+      {executives.length < 2 && <li>{executives.length ? '임원이 한 명뿐입니다.' : '임원이 없습니다.'} 두 명 이상 두면 한 분이 안 계셔도 명단을 고칠 수 있습니다.</li>}
     </ul></div>}
 
     <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={(event) => { setNotice(''); setDragging(event.active.data.current as Item) }} onDragCancel={() => setDragging(null)} onDragEnd={drop}>
